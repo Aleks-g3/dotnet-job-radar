@@ -1,0 +1,75 @@
+name: .NET Job Radar
+
+on:
+  # Domyślnie tylko ręcznie — automatyczny harmonogram odkomentuj świadomie.
+  # schedule:
+  #   - cron: '0 6 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assert private repository
+        if: ${{ github.event.repository.private == false }}
+        run: |
+          echo "::error::Ten workflow zapisuje dane osobowe. Użyj prywatnego repozytorium."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore radar database
+        uses: actions/cache/restore@v4
+        with:
+          path: data/radar.sqlite3
+          key: radar-db-${{ github.run_id }}
+          restore-keys: radar-db-
+
+      - name: Prepare config
+        run: cp config.example.yaml config.yaml
+
+      - name: Write profile from secrets
+        env:
+          PROFILE_YAML: ${{ secrets.PROFILE_YAML }}
+        run: |
+          if [ -z "$PROFILE_YAML" ]; then
+            echo "::error::Brak sekretu PROFILE_YAML — dodaj treść profile.yaml w Settings → Secrets."
+            exit 1
+          fi
+          mkdir -p data/cv
+          printf '%s' "$PROFILE_YAML" > profile.yaml
+
+      - name: Write CV from secret (optional)
+        env:
+          CV_BASE64: ${{ secrets.CV_BASE64 }}
+        run: |
+          if [ -n "$CV_BASE64" ]; then
+            echo "$CV_BASE64" | base64 -d > data/cv/cv.pdf
+          else
+            echo "::warning::Brak sekretu CV_BASE64 — paczki powstaną bez załącznika."
+          fi
+
+      - name: Scan job boards
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py scan --no-prepare
+
+      # Świadomie nie publikujemy raportu HTML jako artefaktu:
+      # zawiera Twoje dane i adresy e-mail rekruterów. Otwórz go lokalnie.
+      # Używaj tego workflow tylko w prywatnym repozytorium.
+
+      - name: Save radar database
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/radar.sqlite3
+          key: radar-db-${{ github.run_id }}

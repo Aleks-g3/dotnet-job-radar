@@ -1,0 +1,218 @@
+﻿# .NET Job Radar
+
+Lokalny radar ofert pracy dla stanowisk **.NET Developer** i **Full Stack Developer (.NET)**.
+Zbiera ogłoszenia z NoFluffJobs, JustJoin.it i Bulldogjob, filtruje je według Twoich zasad
+lokalizacji, ocenia dopasowanie, generuje list motywacyjny i przygotowuje paczkę aplikacyjną.
+Potrafi też wysłać aplikację e-mailem — ale tylko na adres opublikowany w ogłoszeniu i tylko
+po Twoim zatwierdzeniu.
+
+## Zasada lokalizacji
+
+| Forma pracy w ofercie | Decyzja |
+|---|---|
+| zdalna | przyjęta niezależnie od miasta |
+| stacjonarna | przyjęta tylko dla **Gdańska i Sopatu** |
+| hybrydowa | przyjęta tylko dla **Gdańska i Sopatu** (opcjonalnie Trójmiasto) |
+| nieoznaczona | przyjęta, gdy miasto to Gdańsk/Sopot, albo opis wskazuje pracę zdalną |
+
+Reguły są w `config.yaml` → `filters.location`. `allow_tricity: true` dopuszcza też Gdynię.
+
+## Szybki start
+
+```powershell
+cd <ścieżka do projektu>
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+Copy-Item config.example.yaml config.yaml   # jeśli nie istnieje
+Copy-Item .env.example .env                 # SMTP/Telegram — opcjonalnie
+
+python main.py profile                      # sprawdź profil i CV
+python main.py scan --open                  # skan + paczki + raport HTML
+```
+
+
+## Komendy
+
+| Komenda | Co robi |
+|---|---|
+| `python main.py scan` | skanuje portale, filtruje, zapisuje nowe oferty, generuje raport i paczki dla najlepszych trafień |
+| `python main.py run` | to samo co `scan` (czytelny alias do codziennego uruchomienia) |
+| `python main.py list` | lista ofert z bazy (`--status accepted`, `--all`, `--limit 50`) |
+| `python main.py prepare --limit 5` | przygotowuje paczki dla kolejnych trafionych ofert |
+| `python main.py prepare --id <id>` | przygotowuje konkretną ofertę (fragment ID wystarczy) |
+| `python main.py approve --all` | zatwierdza przygotowane aplikacje e-mail do wysyłki |
+| `python main.py send --limit 3` | wysyła zatwierdzone aplikacje (pyta o każdą; `--yes` pomija pytania) |
+| `python main.py send --dry-run` | buduje wiadomości i sprawdza załączniki, nic nie wysyła |
+| `python main.py mark <id>` | oznacza aplikację wysłaną ręcznie przez portal/ATS |
+| `python main.py status` | liczby ze bazy, ostatni skan, stan SMTP |
+| `python main.py report --open` | regeneruje i otwiera raport HTML |
+
+Flagi `scan`: `--no-prepare` (tylko skan), `--no-notify` (bez Telegrama), `--open`.
+
+Raport (`data/reports/latest.html`) domyślnie pokazuje tylko trafione oferty. Przełącznik
+„Zakres” odsłania wszystkie lub wyłącznie odrzucone, a filtry pozwalają zawęzić listę po
+źródle, formie pracy, statusie aplikacji i minimalnym dopasowaniu. Wyszukiwarka ignoruje
+polskie znaki („gdansk” znajdzie „Gdańsk”). Kliknięcie „Dopasowanie” lub „Publikacja”
+sortuje tabelę.
+
+## Przepływ aplikowania
+
+1. `scan` znajduje oferty i tworzy katalog w `data/outbox/<data>/<firma>-<stanowisko>-<hash>/`:
+   - `list-motywacyjny.txt` — gotowa treść wiadomości,
+   - `cv-*.pdf` — Twoje CV,
+   - `oferta.md` — kopia opisu (gdy ogłoszenie zniknie),
+   - `aplikacja.eml` — gotowy szkic e-maila z CV (kanał e-mail),
+   - `PRZECZYTAJ.txt` — instrukcja dla danej oferty.
+2. **Kanał e-mail** włącza się wyłącznie wtedy, gdy w treści ogłoszenia jest opublikowany
+   adres do aplikowania (`hr@`, `jobs@`, `career@`, `rekrutacja@` itp.). Adresy osobiste
+   (np. kontakt RODO) są domyślnie pomijane — włączasz je świadomie przez
+   `application.allow_personal_emails: true`.
+3. `approve` jest wymagane przed wysyłką (`application.require_approval: true`).
+4. `send` wysyła przez SMTP z CV w załączniku, respektuje dzienny limit i zapisuje
+   `Message-ID` w bazie.
+5. Oferty bez adresu e-mail zostają jako **manual** — aplikujesz przez link z paczki
+   i oznaczasz `python main.py mark <id>`.
+
+### SMTP (Gmail)
+
+1. Włącz uwierzytelnianie dwuetapowe.
+2. Wygeneruj **hasło aplikacji** (Google → Bezpieczeństwo → Hasła aplikacji).
+3. Uzupełnij `.env`:
+
+```dotenv
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_USER=twoj.adres@gmail.com
+SMTP_PASSWORD=haslo-aplikacji
+SMTP_FROM=twoj.adres@gmail.com
+```
+
+Test bez wysyłki: `python main.py send --dry-run`.
+
+Jeśli nie chcesz konfigurować SMTP, otwórz `aplikacja.eml` z paczki — mail klient otworzy
+gotowy szkic z adresatem, tematem, listem i CV w załączniku; wystarczy kliknąć „Wyślij”.
+
+### Co chroni Cię przed masową wysyłką
+
+- wysyłka tylko na adresy **opublikowane w konkretnym ogłoszeniu**;
+- brak logowania do portali i brak obchodzenia CAPTCHA;
+- `require_approval`, `daily_limit` (domyślnie 5) i pytanie o zgodę przy każdej wysyłce;
+- blokada adresów portali (`justjoin.it`, `nofluffjobs.com`, `pracuj.pl`…);
+- brak danych uwierzytelniających w repozytorium — tylko `.env`.
+
+## Konfiguracja
+
+Najważniejsze sekcje `config.yaml`:
+
+| Sekcja | Znaczenie |
+|---|---|
+| `filters.role` | słowa decydujące, że oferta jest rolą deweloperską i zawiera .NET/C# |
+| `filters.location` | `onsite_cities`, `allow_tricity`, `accept_remote`, `accept_hybrid` |
+| `filters.seniority.blocked` | np. `[intern, junior]` |
+| `filters.min_monthly_salary` | 0 = bez filtra |
+| `sources.*.searches` | adresy listingów; możesz dodać własne zapytania |
+| `application.*` | e-mail, zgoda, dzienny limit, auto-przygotowanie paczek |
+| `letter.mode` | `template` (domyślnie, bez chmury), `llm`, `auto` |
+
+`config.yaml`, `profile.yaml`, `.env` i `data/` są w `.gitignore` — nie trafią do repo.
+
+### List motywacyjny i LLM
+
+Domyślnie list powstaje z szablonu i faktów z `profile.yaml` + treści oferty (bez wysyłania
+danych gdziekolwiek). Opcjonalnie możesz włączyć lokalne Ollama:
+
+```powershell
+ollama pull qwen2.5:7b
+```
+
+```yaml
+letter:
+  mode: auto
+  llm:
+    enabled: true
+    base_url: http://localhost:11434/v1
+    model: qwen2.5:7b
+    allow_cloud: false
+```
+
+Chmurowy dostawca (OpenAI/OpenRouter) wymaga `allow_cloud: true` — to świadoma zgoda na
+przekazanie CV do procesora poza EOG (RODO art. 28/46) i zapoznanie się z jego DPA.
+
+## Automatyzacja
+
+### Windows Task Scheduler
+
+Codziennie o 8:00 (podmień ścieżki):
+
+```powershell
+schtasks /Create /SC DAILY /TN "DotNetJobRadar" /ST 08:00 /TR "<ścieżka>\.venv\Scripts\python.exe <ścieżka>\main.py scan --no-notify"
+```
+
+### GitHub Actions
+
+Workflow `.github/workflows/scan.yml` uruchamia się ręcznie (`workflow_dispatch`).
+Wymaga sekretów `PROFILE_YAML` (treść `profile.yaml`) i opcjonalnie `CV_BASE64`
+(zawartość PDF w base64). Używaj go wyłącznie w **prywatnym** repozytorium — baza i raport
+zawierają dane osobowe. Wysyłka e-mail pozostaje lokalna.
+
+## Źródła i etyka
+
+- NoFluffJobs: publiczne strony wyników; `robots.txt` zabrania `/api/`, więc API nie jest używane.
+- JustJoin.it: publiczne listingi i dane JSON-LD ofert.
+- Bulldogjob: publiczne listingi i JSON-LD.
+- Klient HTTP ma 1,5 s przerwy na host, cache 15 min, retry z backoffem i respektuje `robots.txt`.
+- Nie buduj z tego bazy kontaktów ani nie wysyłaj ofert masowo — to zmienia narzędzie
+  osobiste w spam i narusza regulaminy portali.
+
+## Rozwiązywanie problemów
+
+| Objaw | Przyczyna / rozwiązanie |
+|---|---|
+| `HTTP 403` / „Just a moment…” | Cloudflare zablokował request — odczekaj, zwiększ `request_delay_seconds`, sprawdź `user_agent` |
+| `robots.txt nie zezwala` | źródło zmieniło politykę; użyj innego adresu listingu lub wyłącz źródło |
+| 0 ofert z danego portalu | zmieniła się struktura HTML — zobacz `tests/test_sources.py`, popraw parser |
+| List nie zawiera adresu e-mail | oferta nie publikuje adresu; skorzystaj z paczki manualnej |
+| Brak paczek po skanie | sprawdź `application.auto_prepare` i czy profil ma `cv_path` |
+| `Brak interaktywnej konsoli` | użyj `send --yes` w zadaniu automatycznym |
+
+## Rozwój
+
+```
+jobradar/
+  cli.py          # komendy
+  scanner.py      # pipeline: źródła → filtry → SQLite → raport
+  sources/        # adaptery portali (NoFluffJobs, JustJoin, Bulldogjob)
+  filters.py      # reguły roli i lokalizacji
+  letters.py      # szablon + opcjonalny LLM
+  applications.py # paczki, zatwierdzanie, wysyłka
+  db.py           # repozytorium SQLite
+  report.py       # raport HTML
+tests/            # 85 testów offline (parsery, filtry, paczki, SMTP, raport)
+```
+
+Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.
+Testy: `pip install -r requirements-dev.txt && python -m pytest -q`.
+
+## Weryfikacja profilu
+
+Dane w `profile.yaml` pochodzą z Twojego CV (wersja PL). Przed pierwszym `send` potwierdź:
+
+1. **Obecnego pracodawcę i okresy zatrudnienia** — wpisy w profilu muszą być zgodne z CV.
+2. **Oczekiwania finansowe i dostępność** — celowo puste, żeby list ich nie zmyślał.
+
+`profile.yaml` jest lokalny i wpisany do `.gitignore`; nie trafia do repozytorium.
+
+## Uwaga prawna
+
+Narzędzie automatyzuje Twoje własne aplikacje. To Ty pozostajesz nadawcą każdego e-maila
+i administratorem przetwarzanych danych. Kontaktuje się wyłącznie z adresami opublikowanymi
+w wybranych ofertach i tylko po Twoim zatwierdzeniu. Respektuj regulaminy i `robots.txt`
+portali; nie pozyskuj danych masowo i nie redystrybuuj ogłoszeń. Jeśli korzystasz z chmurowego
+LLM, sprawdź jego warunki przetwarzania danych (RODO art. 28/46). To nie jest porada prawna.
+
+`data/radar.sqlite3` i paczki zawierają dane osobowe (CV, listy, adresy rekruterów) w formie
+niezaszyfrowanej. Włącz szyfrowanie dysku (BitLocker/FileVault), nie synchronizuj katalogu
+`data/` do chmury i trzymaj repozytorium jako prywatne.

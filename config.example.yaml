@@ -1,0 +1,158 @@
+# Konfiguracja radaru ofert .NET.
+# Skopiuj do config.yaml (plik wynikowy jest w .gitignore) i dostosuj.
+
+# Opcjonalne nadpisanie nagłówka User-Agent. Domyślnie aplikacja przedstawia się
+# jako DotNetJobRadar/1.0. Jeśli chcesz podać kontakt, wpisz go tutaj świadomie
+# (adres trafi do każdego serwera, który odwiedza radar).
+user_agent: ""
+
+# Etyka i limity: 1 request na 1,5 s, cache 15 min, max 3 próby przy błędach.
+respect_robots: true
+request_delay_seconds: 1.5
+request_timeout_seconds: 25
+request_retries: 3
+cache_ttl_seconds: 900
+
+# Odrzucaj oferty starsze niż N dni (0 = bez limitu).
+max_age_days: 45
+
+filters:
+  role:
+    title_terms:
+      - developer
+      - programista
+      - programistka
+      - software engineer
+      - engineer
+      - inżynier
+      - inzynier
+      - fullstack
+      - full-stack
+      - full stack
+      - backend
+      - back-end
+      - frontend
+      - front-end
+      - architekt
+      - architect
+      - tech lead
+      - lead
+    blocked_title_terms:
+      - tester
+      - test engineer
+      - qa
+      - sdet
+      - devops
+      - sre
+      - administrator
+      - support
+      - helpdesk
+      - analityk
+      - analyst
+      - scrum master
+      - project manager
+      - product manager
+      - specjalista ds
+      - sprzedawca
+    dotnet_signals:
+      - .net
+      - dotnet
+      - asp.net
+      - c#
+      - csharp
+      - blazor
+      - entity framework
+      - ef core
+      - wpf
+      - winforms
+      - maui
+      - xamarin
+      - razor
+      - microsoft dynamics
+    blocked_stacks:
+      - java
+      - python
+      - php
+      - node.js
+      - nodejs
+      - ruby
+      - golang
+      - go developer
+      - scala
+      - kotlin
+      - salesforce
+      - sharepoint
+      - sap 
+      - rust
+  location:
+    # Praca stacjonarna/hybrydowa jest akceptowana tylko tutaj.
+    onsite_cities:
+      - Gdańsk
+      - Sopot
+    # true = akceptuj też oferty oznaczone jako "Trójmiasto" (zawiera Gdynię).
+    allow_tricity: false
+    # Praca zdalna jest akceptowana niezależnie od miasta.
+    accept_remote: true
+    accept_hybrid: true
+    rejected_cities: []
+  seniority:
+    # Blokowane poziomy; pusty wpis oznacza "wszystkie".
+    blocked:
+      - intern
+  # 0 = bez filtra widełek. Oferty bez podanych widełek przechodzą.
+  min_monthly_salary: 0
+
+sources:
+  nofluffjobs:
+    enabled: true
+    # Publiczne strony wyników (robots.txt nie zezwala na /api/, więc go nie używamy).
+    max_pages: 2
+    searches:
+      - name: .NET — Gdańsk
+        url: https://nofluffjobs.com/pl/.NET?criteria=city%3Dgda%C5%84sk
+      - name: .NET — Sopot
+        url: https://nofluffjobs.com/pl/.NET?criteria=city%3Dsopot
+      - name: .NET — zdalnie
+        url: https://nofluffjobs.com/pl/.NET?criteria=city%3Dremote
+  justjoin:
+    enabled: true
+    max_pages: 2
+    searches:
+      - name: .NET — Gdańsk
+        url: https://justjoin.it/job-offers/gdansk?keyword=.net%20developer
+      - name: .NET — Sopot
+        url: https://justjoin.it/job-offers/sopot?keyword=.net%20developer
+      - name: .NET — zdalnie
+        url: https://justjoin.it/job-offers/all-locations?keyword=.net%20developer
+      - name: C# — zdalnie
+        url: https://justjoin.it/job-offers/all-locations?keyword=c%23
+  bulldogjob:
+    enabled: true
+    max_pages: 1
+    searches:
+      - name: .NET — wszystkie miasta
+        url: https://bulldogjob.pl/companies/jobs/s/skills,.NET
+
+application:
+  # Wysyłka e-mail tylko na adresy opublikowane w ogłoszeniu.
+  allow_email: true
+  # Adresy osobiste (np. kontakt RODO) wymagają jawnego włączenia — domyślnie tylko hr@/jobs@/career@.
+  allow_personal_emails: false
+  # Każda aplikacja wymaga ręcznego zatwierdzenia (approve) przed wysyłką.
+  require_approval: true
+  daily_limit: 5
+  # Po skanie automatycznie przygotuj paczki dla najlepszych ofert.
+  auto_prepare: true
+  auto_prepare_limit: 5
+
+letter:
+  # template = bez chmury; auto = LLM jeśli skonfigurowany, w razie błędu szablon.
+  mode: template
+  max_words: 260
+  llm:
+    enabled: false
+    base_url: http://localhost:11434/v1
+    model: qwen2.5:7b
+    # true = świadoma zgoda na wysłanie CV do dostawcy chmurowego (RODO art. 28/46).
+    allow_cloud: false
+    timeout: 90

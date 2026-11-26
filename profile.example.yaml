@@ -1,0 +1,55 @@
+# Wzór profilu. Skopiuj do profile.yaml i uzupełnij własnymi danymi.
+# profile.yaml jest w .gitignore — nie trafi do repozytorium.
+
+name: Jan Kowalski
+title: .NET Developer
+email: jan.kowalski@example.com
+phone: "+48 600 000 000"
+city: Gdańsk
+experience_years: "3 lata"
+
+# Ścieżka względem data/cv lub absolutna.
+cv_path: cv.pdf
+
+links:
+  github: https://github.com/twoj-login
+  linkedin: https://www.linkedin.com/in/twoj-login
+
+summary: >
+  Krótki opis doświadczenia, na którym opiera się generator listu motywacyjnego.
+
+experience:
+  - company: Przykładowa Firma
+    role: .NET Developer
+    period: "2022 – obecnie"
+    stack: ["C#", ".NET 8", "SQL Server"]
+
+education:
+  - school: Politechnika Gdańska
+    degree: Informatyka, inżynier
+    period: "2018 – 2022"
+
+languages:
+  polski: ojczysty
+  angielski: B2
+
+certificates: []
+
+skills:
+  - C#
+  - .NET
+  - ASP.NET Core
+  - SQL Server
+  - Angular
+
+salary_expectations:
+  # min_monthly: 18000
+  contract: B2B
+
+availability: ""
+
+consent_clause: >
+  Wyrażam zgodę na przetwarzanie moich danych osobowych zawartych w niniejszej
+  aplikacji w celu przeprowadzenia procesu rekrutacji na stanowisko, na które
+  aplikuję, przez administratora danych — pracodawcę, do którego kierowana jest
+  aplikacja.
