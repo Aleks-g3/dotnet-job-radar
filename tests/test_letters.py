@@ -1,7 +1,7 @@
 """Generator listu motywacyjnego — szablon i bezpieczny fallback z LLM."""
 from __future__ import annotations
 
-from jobradar.letters import build_letter, build_subject, template_letter
+from jobradar.letters import LlmLetter, build_letter, build_subject, template_letter
 from jobradar.models import Offer, Salary, Workplace
 
 PROFILE = {
@@ -120,3 +120,60 @@ def test_openrouter_key_limit_falls_back_with_clear_message(monkeypatch):
     result = build_letter(PROFILE, make_offer(), cfg)
     assert result.mode == "template"
     assert any("limit" in warning.lower() for warning in result.warnings)
+
+
+def test_llm_falls_back_to_next_model(monkeypatch):
+    calls: list[str] = []
+
+    class FakeResponse:
+        def __init__(self, status: int, payload: dict) -> None:
+            self.status_code = status
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    responses = [
+        FakeResponse(429, {"error": {"message": "rate limited"}}),
+        FakeResponse(200, {"choices": [{"message": {"content": "OK"}}]}),
+    ]
+
+    def fake_post(url, headers, json, timeout):
+        calls.append(json["model"])
+        return responses.pop(0)
+
+    monkeypatch.setattr("jobradar.letters.requests.post", fake_post)
+    llm = LlmLetter(
+        {
+            "base_url": "https://openrouter.ai/api/v1",
+            "allow_cloud": True,
+            "fallback_models": ["fallback-model"],
+        },
+        {"LLM_API_KEY": "test-key"},
+    )
+    assert llm._chat(messages=[{"role": "user", "content": "x"}], max_tokens=10) == "OK"
+    assert calls == [llm.model, "fallback-model"]
+    assert llm.used_fallback is True
+
+
+def test_llm_letter_gets_consent_and_contact(monkeypatch):
+    content = (
+        "Szanowni Państwo, aplikuję na stanowisko Senior .NET Developer w Firma Sp. z o.o. "
+        + "Mam praktyczne doświadczenie w ekosystemie .NET i SQL. " * 10
+    )
+
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"choices": [{"message": {"content": content}}]}
+
+    monkeypatch.setattr("jobradar.letters.requests.post", lambda *args, **kwargs: FakeResponse())
+    cfg = {"mode": "auto", "llm": {"enabled": True, "base_url": "http://localhost:11434/v1"}}
+    result = build_letter(PROFILE, make_offer(), cfg)
+    assert result.mode == "llm"
+    assert PROFILE["consent_clause"] in result.text
+    assert PROFILE["phone"] in result.text
+    assert PROFILE["email"] in result.text

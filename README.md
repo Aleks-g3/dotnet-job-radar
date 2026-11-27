@@ -48,6 +48,7 @@ python main.py scan --open                  # skan + paczki + raport HTML
 | `python main.py mark <id>` | oznacza aplikację wysłaną ręcznie przez portal/ATS |
 | `python main.py form <id>` | otwiera formularz oferty w przeglądarce, wypełnia pola i CV (bez wysyłki) |
 | `python main.py enrich --limit 10` | dociąga opisy, e-maile i bezpośrednie linki ATS do ofert |
+| `python main.py llm-test` | sprawdza OpenRouter/LLM (model, fallback, konto, testowe zapytanie) |
 | `python main.py smtp-test` | wysyła testową wiadomość, żeby sprawdzić SMTP z `.env` |
 | `python main.py status` | liczby ze bazy, ostatni skan, stan SMTP |
 | `python main.py report --open` | regeneruje i otwiera raport HTML |
@@ -189,10 +190,23 @@ W `config.yaml` ustaw `letter.mode: auto`, `letter.llm.enabled: true` oraz
 `letter.llm.allow_cloud: true`. Nagłówki `HTTP-Referer`/`X-Title` są wysyłane automatycznie
 (możesz je nadpisać przez `letter.llm.referer` i `letter.llm.title`).
 
-**Ważne:** klucz musi mieć ustawiony limit/środki w panelu OpenRouter. Przy limicie `0`
-API zwraca 403, a radar bezpiecznie wraca do szablonu z komunikatem
-„limit/środki klucza OpenRouter wyczerpane”. Modele `:free` bywają rate-limitowane
-po stronie dostawcy i nie są polecane do codziennej pracy.
+**Ważne:** płatne modele wymagają środków/limitu w panelu OpenRouter. Przy limicie `0`
+API zwraca 403 — radar próbuje wtedy modeli zapasowych, a ostatecznie wraca do szablonu
+z komunikatem „limit/środki klucza OpenRouter wyczerpane”. Modele `:free` działają przy
+zerowym saldzie, ale bywają rate-limitowane po stronie dostawcy, dlatego warto ustawić
+`fallback_models`.
+
+Sprawdzenie konfiguracji i salda:
+
+```powershell
+python main.py llm-test
+```
+
+Aktualna konfiguracja lokalna używa darmowego `particle-ai/particle-1:free` z fallbackami
+(`nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-26b-a4b-it:free`). Darmowe
+warianty mogą przetwarzać dane inaczej niż płatne — przed wysłaniem CV sprawdź politykę
+dostawcy. List motywacyjny z LLM dostaje automatycznie stopkę z danymi kontaktowymi
+i klauzulą RODO, jeśli model ich nie dodał.
 
 ## Automatyzacja
 
@@ -244,7 +258,7 @@ jobradar/
   forms.py        # asystent formularzy Playwright (wypełnianie, bez wysyłki)
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 98 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
+tests/            # 100 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.

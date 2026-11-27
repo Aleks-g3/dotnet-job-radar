@@ -207,7 +207,9 @@ def _valid_letter(text: str, offer: Offer) -> bool:
 
 
 class LlmError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class LlmLetter:
@@ -221,10 +223,71 @@ class LlmLetter:
         self.timeout = int(cfg.get("timeout", 90))
         self.referer = str(cfg.get("referer") or "https://localhost/dotnet-job-radar")
         self.title = str(cfg.get("title") or "DotNet Job Radar")
+        self.fallbacks = [str(model) for model in (cfg.get("fallback_models") or []) if model]
+        self.last_model = ""
+        self.used_fallback = False
 
     @property
     def is_local(self) -> bool:
         return any(host in self.base_url for host in ("localhost", "127.0.0.1", "0.0.0.0"))
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        if "openrouter.ai" in self.base_url:
+            headers["HTTP-Referer"] = self.referer
+            headers["X-Title"] = self.title
+        return headers
+
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        response = requests.post(
+            f"{self.base_url}/chat/completions",
+            headers=self._headers(),
+            json=payload,
+            timeout=self.timeout,
+        )
+        if response.status_code != 200:
+            body = response.text.lower()
+            if "limit" in body or "insufficient" in body or response.status_code == 402:
+                raise LlmError("limit/środki klucza OpenRouter wyczerpane — ustaw limit w panelu OpenRouter", retryable=True)
+            if response.status_code == 401:
+                raise LlmError("klucz OpenRouter odrzucony (401)")
+            if response.status_code == 429:
+                raise LlmError("limit zapytań OpenRouter (429) — spróbuj później", retryable=True)
+            raise LlmError(f"OpenRouter/LLM zwrócił HTTP {response.status_code}", retryable=True)
+        return response.json()
+
+    def _chat(self, *, messages: list[dict[str, str]], max_tokens: int, temperature: float | None = None) -> str:
+        last_error: LlmError | None = None
+        for index, model in enumerate([self.model, *self.fallbacks]):
+            payload: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens}
+            if temperature is not None:
+                payload["temperature"] = temperature
+            try:
+                data = self._post(payload)
+            except LlmError as exc:
+                last_error = exc
+                if not exc.retryable:
+                    raise
+                continue
+            except requests.RequestException as exc:
+                last_error = LlmError(f"błąd sieci ({exc.__class__.__name__})", retryable=True)
+                continue
+            self.last_model = model
+            self.used_fallback = index > 0
+            content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+            if not content.strip():
+                last_error = LlmError(f"model {model} zwrócił pustą odpowiedź", retryable=True)
+                continue
+            return content
+        raise last_error or LlmError("brak dostępnego modelu LLM")
+
+    def ping(self) -> str:
+        return self._chat(
+            messages=[{"role": "user", "content": "Odpowiedz jednym słowem: OK"}],
+            max_tokens=10,
+        )
 
     def complete(self, profile: dict, offer: Offer, max_words: int) -> str:
         system = (
@@ -246,37 +309,32 @@ class LlmLetter:
             f"<<<OFERTA\n{truncate(offer.description, 1200)}\nOFERTA>>>\n\n"
             f"Profil kandydata (JSON): {json.dumps(safe_profile, ensure_ascii=False)}"
         )
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        if "openrouter.ai" in self.base_url:
-            headers["HTTP-Referer"] = self.referer
-            headers["X-Title"] = self.title
-        response = requests.post(
-            f"{self.base_url}/chat/completions",
-            headers=headers,
-            json={
-                "model": self.model,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-                "temperature": 0.4,
-                "max_tokens": 900,
-            },
-            timeout=self.timeout,
+        return self._chat(
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            max_tokens=900,
+            temperature=0.4,
         )
-        if response.status_code != 200:
-            body = response.text.lower()
-            if "limit" in body or "insufficient" in body or response.status_code == 402:
-                raise LlmError("limit/środki klucza OpenRouter wyczerpane — ustaw limit w panelu OpenRouter")
-            if response.status_code == 401:
-                raise LlmError("klucz OpenRouter odrzucony (401)")
-            if response.status_code == 429:
-                raise LlmError("limit zapytań OpenRouter (429) — spróbuj później")
-            raise LlmError(f"OpenRouter/LLM zwrócił HTTP {response.status_code}")
-        data = response.json()
-        return str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+
+
+def _append_missing_footer(text: str, profile: dict) -> str:
+    """Uzupełnia RODO i dane kontaktowe, jeśli model ich nie dodał."""
+    result = text.rstrip()
+    email = str(profile.get("email") or "").strip()
+    phone = str(profile.get("phone") or "").strip()
+    missing = [
+        str(value).strip()
+        for value in (profile.get("name"), profile.get("title"), phone, email)
+        if value and str(value).strip() not in result
+    ]
+    if missing and (phone not in result or email not in result):
+        result += "\n\n" + "\n".join(missing)
+    consent = str(profile.get("consent_clause") or "").strip()
+    if consent and consent not in result:
+        result += "\n\n" + consent
+    return result
 
 
 def build_letter(
@@ -319,4 +377,7 @@ def build_letter(
         warnings.append("Odpowiedź LLM nie przeszła walidacji — użyto szablonu.")
         return LetterResult(text=fallback, mode="template", warnings=warnings)
 
+    generated = _append_missing_footer(generated, profile)
+    if llm.used_fallback:
+        warnings.append(f"LLM: model podstawowy niedostępny, użyto {llm.last_model}.")
     return LetterResult(text=generated, mode="llm", warnings=warnings)

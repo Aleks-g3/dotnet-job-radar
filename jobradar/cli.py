@@ -6,12 +6,15 @@ import sys
 import webbrowser
 from pathlib import Path
 
+import requests
+
 from .applications import ApplicationService
 from .config import AppContext, ConfigError, load_context, validate_profile
 from .db import RadarDB
 from .emailer import EmailConfig, EmailError, build_message, send_message, validate_recipient
 from .filters import FilterRules
 from .labels import channel_label, status_label
+from .letters import LlmError, LlmLetter
 from .notify import send_digest
 from .report import print_summary, render_report
 from .scanner import Scanner
@@ -434,6 +437,36 @@ def cmd_enrich(args: argparse.Namespace) -> int:
         db.close()
 
 
+def cmd_llm_test(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    cfg = ctx.section("letter").get("llm") or {}
+    llm = LlmLetter(cfg, ctx.env)
+    print(f"LLM: {llm.base_url}")
+    print(f"  model: {llm.model}")
+    if llm.fallbacks:
+        print(f"  fallback: {', '.join(llm.fallbacks)}")
+    if "openrouter.ai" in llm.base_url:
+        try:
+            response = requests.get(
+                "https://openrouter.ai/api/v1/credits",
+                headers={"Authorization": f"Bearer {llm.api_key}"},
+                timeout=20,
+            )
+            if response.status_code == 200:
+                data = response.json().get("data", {})
+                print(f"  konto: credits={data.get('total_credits')} usage={data.get('total_usage')}")
+        except requests.RequestException:
+            pass
+    try:
+        text = llm.ping()
+    except LlmError as exc:
+        print(f"Test LLM nieudany: {exc}")
+        return 1
+    model = llm.last_model or llm.model
+    print(f"Test LLM OK — model: {model} | odpowiedź: {text[:80]!r}")
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     ctx = _context(args)
     db = RadarDB(ctx.paths.db)
@@ -542,6 +575,9 @@ def build_parser() -> argparse.ArgumentParser:
     enrich = subparsers.add_parser("enrich", help="dociągnij opisy, e-maile i linki ATS do ofert")
     enrich.add_argument("--limit", type=int, default=10)
     enrich.set_defaults(func=cmd_enrich)
+
+    llm_test = subparsers.add_parser("llm-test", help="sprawdź konfigurację LLM/OpenRouter")
+    llm_test.set_defaults(func=cmd_llm_test)
 
     profile = subparsers.add_parser("profile", help="sprawdź kompletność profile.yaml")
     profile.set_defaults(func=cmd_profile)

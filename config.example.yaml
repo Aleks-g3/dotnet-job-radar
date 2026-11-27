@@ -156,6 +156,8 @@ letter:
     enabled: false
     base_url: http://localhost:11434/v1
     model: qwen2.5:7b
+    # Modele zapasowe (np. darmowe warianty OpenRouter) — próbowane po błędzie 429/403.
+    fallback_models: []
     # true = świadoma zgoda na wysłanie CV do dostawcy chmurowego (RODO art. 28/46).
     allow_cloud: false
     timeout: 90
