@@ -5,6 +5,7 @@ import re
 import unicodedata
 from datetime import UTC, datetime
 from html import unescape
+from urllib.parse import urlparse
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _BOARD_DOMAINS = {
@@ -23,11 +24,89 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
 _PL_TRANSLATION = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", "acelnoszzACELNOSZZ")
 
+_URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
+_HREF_RE = re.compile(r"""href=["']([^"']+)["']""", re.IGNORECASE)
+_ATS_HOSTS = (
+    "jobs.lever.co",
+    "lever.co",
+    "boards.greenhouse.io",
+    "job-boards.greenhouse.io",
+    "greenhouse.io",
+    "jobs.smartrecruiters.com",
+    "smartrecruiters.com",
+    "apply.workable.com",
+    "workable.com",
+    "teamtailor.com",
+    "recruitee.com",
+    "recruitify.ai",
+    "myworkdayjobs.com",
+    "workday.com",
+    "breezy.hr",
+    "personio.com",
+    "personio.de",
+    "join.com",
+    "traffit.com",
+    "erecruiter.pl",
+    "hrmaster.pl",
+    "applytojob.com",
+)
+
 
 def is_board_email(email: str) -> bool:
     """True dla adresów portali/agregatorów — nie wysyłamy tam aplikacji."""
     _, _, domain = (email or "").lower().partition("@")
     return domain in _BOARD_DOMAINS
+
+
+def _host_matches(host: str, domains: tuple[str, ...]) -> bool:
+    return any(host == domain or host.endswith(f".{domain}") for domain in domains)
+
+
+def html_links(html: str) -> list[str]:
+    """Linki z surowego HTML (href + gołe URL-e) — zanim usuniemy tagi."""
+    links: list[str] = []
+    for match in _HREF_RE.finditer(html or ""):
+        value = unescape(match.group(1).strip())
+        if value.startswith(("http://", "https://")):
+            links.append(value)
+    links.extend(_URL_RE.findall(html or ""))
+    return list(dict.fromkeys(link.rstrip(".,;:)]}") for link in links))
+
+
+def find_apply_url(
+    text: str,
+    extra_urls: list[str] | None = None,
+    explicit_urls: list[str] | None = None,
+) -> str | None:
+    """Szuka bezpośredniego linku ATS w opisie oferty (Lever, Greenhouse, Teamtailor…)."""
+    candidates: list[tuple[int, str]] = []
+    extras = {url.rstrip(".,;:)]}") for url in (extra_urls or [])}
+    explicit = {url.rstrip(".,;:)]}") for url in (explicit_urls or [])}
+    for url in list(extras | explicit) + _URL_RE.findall(text or ""):
+        cleaned = url.rstrip(".,;:)]}")
+        try:
+            parsed = urlparse(cleaned)
+        except ValueError:
+            continue
+        host = (parsed.hostname or "").lower()
+        if not host or parsed.scheme not in {"http", "https"}:
+            continue
+        if _host_matches(host, tuple(_BOARD_DOMAINS)):
+            continue
+        path = (parsed.path or "").lower()
+        if cleaned in explicit:
+            score = 3
+        elif _host_matches(host, _ATS_HOSTS):
+            score = 2
+        elif cleaned in extras and any(word in path for word in ("career", "job", "apply", "rekrut", "praca")):
+            score = 1
+        else:
+            score = 0
+        if score:
+            candidates.append((score, cleaned))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[0])[1]
 
 
 def strip_html(value: str) -> str:

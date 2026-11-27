@@ -47,6 +47,7 @@ python main.py scan --open                  # skan + paczki + raport HTML
 | `python main.py send --dry-run` | buduje wiadomości i sprawdza załączniki, nic nie wysyła |
 | `python main.py mark <id>` | oznacza aplikację wysłaną ręcznie przez portal/ATS |
 | `python main.py form <id>` | otwiera formularz oferty w przeglądarce, wypełnia pola i CV (bez wysyłki) |
+| `python main.py enrich --limit 10` | dociąga opisy, e-maile i bezpośrednie linki ATS do ofert |
 | `python main.py smtp-test` | wysyła testową wiadomość, żeby sprawdzić SMTP z `.env` |
 | `python main.py status` | liczby ze bazy, ostatni skan, stan SMTP |
 | `python main.py report --open` | regeneruje i otwiera raport HTML |
@@ -109,10 +110,17 @@ python main.py form <id> --url https://...  # wskaż bezpośredni link do formul
 ```
 
 Radar uruchamia widoczną przeglądarkę (Edge/Chrome przez Playwright) i próbuje wypełnić:
-imię, nazwisko, e-mail, telefon, LinkedIn, GitHub, portfolio, list motywacyjny oraz CV.
-Pola są podświetlane, a zrzut ekranu trafia do `data/forms/`. **Nic nie jest wysyłane
-automatycznie** — sprawdzasz dane i klikasz „Wyślij” sam. Po powrocie do konsoli możesz
-od razu oznaczyć aplikację jako wysłaną (`y`).
+imię i nazwisko, e-mail, telefon, LinkedIn, GitHub, portfolio, list motywacyjny oraz CV.
+Jeśli oferta prowadzi przez przycisk „Aplikuj” i ekran rejestracji, asystent klika „Apply”
+i „Skip”, a gdy pojawi się formularz logowania — czeka, aż zalogujesz się ręcznie (sesja
+zostaje zapisana). Pola są podświetlane, wymagane zgody oznaczane na pomarańczowo (zaznaczasz
+je sam), a zrzut ekranu trafia do `data/forms/`. **Nic nie jest wysyłane automatycznie** —
+sprawdzasz dane i klikasz „Wyślij” sam. Po powrocie do konsoli możesz od razu oznaczyć
+aplikację jako wysłaną (`y`).
+
+Asystent zapamiętuje też bezpośredni link ATS, do którego prowadziła aplikacja (np. Recruitify,
+Lever, Greenhouse) i zapisuje go w bazie — kolejne `form <id>` otworzy już właściwy formularz,
+z pominięciem portalu. Linki z opisów ofert dociąga `python main.py enrich`.
 
 - Brak logowania, obchodzenia CAPTCHA i auto-submit — to świadome ograniczenia.
 - Profil przeglądarki jest trwały (`data/browser-profile`), więc możesz ręcznie zalogować się
@@ -120,6 +128,7 @@ od razu oznaczyć aplikację jako wysłaną (`y`).
 - Jeśli nie masz Edge/Chrome: `python -m playwright install chromium`.
 - Formularze portalowe (JustJoin/NoFluffJobs) często wymagają logowania — wtedy otwiera się
   strona oferty, a resztę kończysz ręcznie; linki ATS wypełnią się automatycznie.
+- Uzupełnij `profile.links.linkedin` / `github`, jeśli chcesz, żeby asystent wypełniał też te pola.
 
 ### Co chroni Cię przed masową wysyłką
 
@@ -218,7 +227,7 @@ jobradar/
   forms.py        # asystent formularzy Playwright (wypełnianie, bez wysyłki)
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 90 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
+tests/            # 97 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.

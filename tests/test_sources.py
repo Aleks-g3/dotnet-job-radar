@@ -91,6 +91,19 @@ def test_nofluffjobs_fully_remote():
     assert offer.workplace is Workplace.REMOTE
 
 
+def test_nofluffjobs_external_portal_links():
+    state = {
+        "/posting/x": {
+            "apply": {
+                "option": "external",
+                "externalPortalLinks": [{"url": "https://jobs.lever.co/acme/123"}],
+            }
+        }
+    }
+    html = f'<script id="serverApp-state" type="application/json">{json.dumps(state)}</script>'
+    assert nofluffjobs._external_links(html) == ["https://jobs.lever.co/acme/123"]
+
+
 def test_justjoin_parses_flight_payload():
     html = justjoin_html([JUSTJOIN_OFFER])
     raws = justjoin.offers_from_html(html)

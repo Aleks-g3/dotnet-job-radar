@@ -16,8 +16,10 @@ from jobradar.normalize import (
 )
 from jobradar.utils import (
     choose_contact_email,
+    find_apply_url,
     find_emails,
     format_date,
+    html_links,
     is_board_email,
     parse_datetime,
     slugify,
@@ -131,3 +133,32 @@ def test_ensure_public_url_blocks_local_and_private():
     ):
         with pytest.raises(HttpError):
             ensure_public_url(url)
+
+
+def test_find_apply_url_prefers_ats_and_ignores_boards():
+    text = (
+        "Aplikuj: https://justjoin.it/job-offer/x oraz "
+        "https://jobs.lever.co/acme/123 oraz https://acme.example/careers"
+    )
+    assert find_apply_url(text) == "https://jobs.lever.co/acme/123"
+    assert find_apply_url("https://justjoin.it/job-offer/x") is None
+    assert find_apply_url("Brak linku.") is None
+
+
+def test_find_apply_url_accepts_new_tab_links_and_strips_punctuation():
+    assert find_apply_url("", extra_urls=["https://jobs.smartrecruiters.com/acme/1."]) == (
+        "https://jobs.smartrecruiters.com/acme/1"
+    )
+    assert find_apply_url("", explicit_urls=["https://acme.example/apply/123"]) == "https://acme.example/apply/123"
+    assert find_apply_url("", extra_urls=["https://acme.example/o-nas"]) is None
+
+
+def test_html_links_extracts_href_and_plain_urls():
+    html = (
+        '<p>Apply: <a href="https://jobs.lever.co/acme/1">Lever</a> '
+        "or https://boards.greenhouse.io/acme/jobs/2.</p>"
+    )
+    assert html_links(html) == [
+        "https://jobs.lever.co/acme/1",
+        "https://boards.greenhouse.io/acme/jobs/2",
+    ]

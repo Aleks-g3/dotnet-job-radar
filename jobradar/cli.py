@@ -15,6 +15,7 @@ from .labels import channel_label, status_label
 from .notify import send_digest
 from .report import print_summary, render_report
 from .scanner import Scanner
+from .utils import find_apply_url
 
 
 def _setup_console() -> None:
@@ -376,6 +377,20 @@ def cmd_form(args: argparse.Namespace) -> int:
             db.update_application(offer_id, channel="form")
             db.set_status(offer_id, "manual")
 
+        if result.final_url and result.final_url != url:
+            ats_url = find_apply_url("", extra_urls=[result.final_url])
+            if ats_url and ats_url != record.offer.apply_url:
+                record.offer.apply_url = ats_url
+                record.offer.apply_method = "external"
+                db.upsert_offer(
+                    record.offer,
+                    score=record.score,
+                    accepted=True,
+                    reasons=record.reasons,
+                    matched_skills=record.matched_skills,
+                )
+                print(f"Zapisano bezpośredni link ATS: {ats_url}")
+
         if result.filled or result.uploaded:
             if sys.stdin.isatty() and not args.no_wait and not args.headless:
                 answer = input("Czy wysłałeś aplikację? [y/N]: ").strip().lower()
@@ -384,6 +399,35 @@ def cmd_form(args: argparse.Namespace) -> int:
                     print("Oznaczono jako wysłaną (formularz).")
             else:
                 print(f"Po wysłaniu oznacz: python main.py mark {offer_id}")
+        _refresh_report(ctx, db)
+        return 0
+    finally:
+        db.close()
+
+
+def cmd_enrich(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    db = RadarDB(ctx.paths.db)
+    service = ApplicationService(ctx, db)
+    try:
+        records = db.offers(statuses=["accepted", "manual", "prepared", "approved"])
+        records.sort(key=lambda record: (bool(record.offer.apply_url), bool(record.offer.description)))
+        records = records[: args.limit]
+        if not records:
+            print("Brak ofert do wzbogacenia.")
+            return 0
+
+        found = 0
+        for record in records:
+            before = record.offer.apply_url
+            offer = service.enrich_record(record)
+            if offer.apply_url and not before:
+                found += 1
+                print(f"  ATS: {offer.apply_url}")
+                print(f"       {offer.title[:55]} @ {offer.company[:30]}")
+        print(f"\nSprawdzono {len(records)} ofert, nowych linków ATS: {found}.")
+        if found:
+            print("Otwórz formularz: python main.py form <id>")
         _refresh_report(ctx, db)
         return 0
     finally:
@@ -494,6 +538,10 @@ def build_parser() -> argparse.ArgumentParser:
     form.add_argument("--headless", action="store_true", help="uruchom bez okna (tylko test)")
     form.add_argument("--no-wait", action="store_true", help="nie czekaj na Enter po wypełnieniu")
     form.set_defaults(func=cmd_form)
+
+    enrich = subparsers.add_parser("enrich", help="dociągnij opisy, e-maile i linki ATS do ofert")
+    enrich.add_argument("--limit", type=int, default=10)
+    enrich.set_defaults(func=cmd_enrich)
 
     profile = subparsers.add_parser("profile", help="sprawdź kompletność profile.yaml")
     profile.set_defaults(func=cmd_profile)

@@ -8,7 +8,7 @@ from typing import Any
 from ..http import PoliteClient
 from ..models import Offer, Salary, Workplace
 from ..normalize import normalize_seniority
-from ..utils import choose_contact_email, find_emails, parse_datetime, strip_html
+from ..utils import choose_contact_email, find_apply_url, find_emails, html_links, parse_datetime, strip_html
 from .base import is_remote_posting, job_posting, location_name, with_page
 
 SOURCE = "nofluffjobs"
@@ -91,13 +91,38 @@ def offer_from_posting(posting: dict[str, Any]) -> Offer:
     )
 
 
+def _external_links(html: str) -> list[str]:
+    match = _STATE_RE.search(html)
+    if not match:
+        return []
+    try:
+        state = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return []
+    posting = next((value for key, value in state.items() if key.startswith("/posting/")), None)
+    if not isinstance(posting, dict):
+        return []
+    apply_data = posting.get("apply") or {}
+    links: list[str] = []
+    for item in apply_data.get("externalPortalLinks") or []:
+        if isinstance(item, str):
+            links.append(item)
+        elif isinstance(item, dict):
+            for key in ("url", "link", "href"):
+                if item.get(key):
+                    links.append(str(item[key]))
+                    break
+    return links
+
+
 def _enrich(offer: Offer, client: PoliteClient) -> Offer:
     response = client.get(offer.url, use_cache=True)
     posting = job_posting(response.text)
     if not posting:
         return offer
 
-    description = strip_html(str(posting.get("description") or ""))
+    raw_description = str(posting.get("description") or "")
+    description = strip_html(raw_description)
     if description:
         offer.description = description
     if not offer.company:
@@ -117,6 +142,14 @@ def _enrich(offer: Offer, client: PoliteClient) -> Offer:
     if chosen:
         offer.contact_email = chosen
         offer.apply_method = "email"
+    apply_url = find_apply_url(
+        raw_description,
+        extra_urls=html_links(raw_description),
+        explicit_urls=_external_links(response.text),
+    )
+    if apply_url:
+        offer.apply_url = apply_url
+        offer.apply_method = "external"
     return offer
 
 

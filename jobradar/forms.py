@@ -44,6 +44,11 @@ _FILL_JS = r"""
     if (el.labels) for (const label of el.labels) bits.push(label.innerText);
     const wrapping = el.closest("label");
     if (wrapping) bits.push(wrapping.innerText);
+    let node = el.parentElement;
+    for (let depth = 0; node && depth < 2; depth += 1) {
+      if (node.previousElementSibling) bits.push(node.previousElementSibling.innerText);
+      node = node.parentElement;
+    }
     return bits.filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, " ");
   };
 
@@ -88,9 +93,9 @@ _FILL_JS = r"""
 
   tryField("email", (el, text) => el.type === "email" || has(text, ["e-mail", "email", "mail"]));
   tryField("phone", (el, text) => el.type === "tel" || has(text, ["phone", "telefon", "mobile", "tel."]));
+  tryField("name", (el, text) => isText(el) && (has(text, ["full name", "fullname", "your name", "name and surname", "first and last name", "name surname", "imię i nazwisko", "imie i nazwisko"]) || el.name === "name"));
   tryField("first", (el, text) => isText(el) && has(text, ["first name", "firstname", "given name", "imię", "imie"]));
   tryField("last", (el, text) => isText(el) && has(text, ["last name", "lastname", "surname", "family name", "nazwisko"]));
-  tryField("name", (el, text) => isText(el) && (has(text, ["full name", "your name", "imię i nazwisko", "imie i nazwisko"]) || el.name === "name"));
   tryField("linkedin", (el, text) => has(text, ["linkedin"]));
   tryField("github", (el, text) => has(text, ["github"]));
   tryField("website", (el, text) => has(text, ["portfolio", "website", "strona www", "personal site"]));
@@ -106,6 +111,7 @@ class FillResult:
     filled: list[str] = field(default_factory=list)
     uploaded: str | None = None
     notes: list[str] = field(default_factory=list)
+    final_url: str | None = None
 
 
 class BrowserUnavailable(RuntimeError):
@@ -200,6 +206,68 @@ def _click_apply(page, log) -> bool:
     return False
 
 
+def _dismiss_skip(page, log) -> bool:
+    pattern = re.compile(r"^(skip|pomiń|pomin|nie teraz|maybe later)$", re.I)
+    for role in ("button", "link"):
+        try:
+            elements = page.get_by_role(role, name=pattern)
+            for index in range(min(elements.count(), 3)):
+                element = elements.nth(index)
+                try:
+                    if element.is_visible():
+                        element.click(timeout=2500)
+                        log("  [form] pomijam ekran rejestracji („Skip”).")
+                        time.sleep(1.0)
+                        return True
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return False
+
+
+def _login_visible(page) -> bool:
+    try:
+        body = page.locator("body").inner_text(timeout=2500).lower()
+    except Exception:
+        return False
+    return any(
+        marker in body
+        for marker in ("sign in to apply", "log in to apply", "create an account", "utwórz konto", "zaloguj się")
+    )
+
+
+def _highlight_consents(page) -> int:
+    script = r"""() => {
+      const visible = (el) => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      };
+      const text = (el) => {
+        const bits = [el.name, el.id, el.getAttribute('aria-label')];
+        if (el.labels) for (const label of el.labels) bits.push(label.innerText);
+        const wrapping = el.closest('label');
+        if (wrapping) bits.push(wrapping.innerText);
+        return bits.filter(Boolean).join(' ').toLowerCase();
+      };
+      const hints = ['consent', 'agree', 'recruitment', 'rodo', 'gdpr', 'zgadzam', 'zgod', 'przetwarz'];
+      let count = 0;
+      for (const box of document.querySelectorAll('input[type=checkbox]')) {
+        if (box.checked || !visible(box)) continue;
+        const label = text(box);
+        if (!hints.some((hint) => label.includes(hint))) continue;
+        box.style.outline = '2px solid #b45309';
+        count += 1;
+      }
+      return count;
+    }"""
+    try:
+        return int(page.evaluate(script))
+    except Exception:
+        return 0
+
+
 def _looks_blocked(page) -> str | None:
     try:
         body = page.locator("body").inner_text(timeout=3000).lower()
@@ -246,20 +314,24 @@ def run_form_session(
             except Exception:
                 pass
 
-            blockage = _looks_blocked(page)
-            if blockage:
-                result.notes.append(f"Uwaga: {blockage}. Wypełnij formularz ręcznie w otwartej przeglądarce.")
+            blocked = _looks_blocked(page)
+            if blocked:
+                result.notes.append(f"Uwaga: {blocked}. Wypełnij formularz ręcznie w otwartej przeglądarce.")
             else:
                 _accept_cookies(page)
                 payload = {"profile": ctx.profile, "letter": letter}
-                for frame in page.frames:
-                    try:
-                        frame_result = frame.evaluate(_FILL_JS, payload)
-                        for kind in frame_result.get("filled", []):
-                            if kind not in result.filled:
-                                result.filled.append(kind)
-                    except Exception:
-                        continue
+
+                def fill_visible_fields() -> None:
+                    for frame in page.frames:
+                        try:
+                            frame_result = frame.evaluate(_FILL_JS, payload)
+                            for kind in frame_result.get("filled", []):
+                                if kind not in result.filled:
+                                    result.filled.append(kind)
+                        except Exception:
+                            continue
+
+                fill_visible_fields()
 
                 if not result.filled:
                     pages_before = len(context.pages)
@@ -270,18 +342,24 @@ def run_form_session(
                         except Exception:
                             pass
                         time.sleep(1.0)
-                        for frame in page.frames:
-                            try:
-                                frame_result = frame.evaluate(_FILL_JS, payload)
-                                for kind in frame_result.get("filled", []):
-                                    if kind not in result.filled:
-                                        result.filled.append(kind)
-                            except Exception:
-                                continue
+                        _dismiss_skip(page, log)
+                        fill_visible_fields()
+
+                if not result.filled and _login_visible(page) and wait_for_user and not headless:
+                    log("  [form] formularz wymaga logowania — zaloguj się w oknie (sesja zostanie zapisana).")
+                    try:
+                        input("  Naciśnij Enter po zalogowaniu, aby dokończyć wypełnianie…")
+                    except EOFError:
+                        pass
+                    time.sleep(1.0)
+                    fill_visible_fields()
 
                 uploaded = _cv_input(page, cv_path, log)
                 if uploaded:
                     result.uploaded = uploaded
+                consents = _highlight_consents(page)
+                if consents:
+                    result.notes.append(f"zaznacz ręcznie {consents} wymaganych zgód (podświetlone)")
 
             if screenshot_dir:
                 screenshot_dir.mkdir(parents=True, exist_ok=True)
@@ -291,6 +369,7 @@ def run_form_session(
                     result.notes.append(f"zrzut ekranu: {shot}")
                 except Exception:
                     pass
+            result.final_url = page.url
 
             log("")
             if result.filled:

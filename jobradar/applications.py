@@ -19,8 +19,9 @@ from .emailer import (
 )
 from .http import PoliteClient
 from .letters import LetterResult, build_letter, build_subject
+from .models import Offer
 from .sources import SOURCES
-from .utils import choose_contact_email, find_emails, safe_filename, truncate
+from .utils import choose_contact_email, find_apply_url, find_emails, safe_filename, truncate
 
 
 @dataclass(slots=True)
@@ -140,16 +141,24 @@ class ApplicationService:
             f"Nie znaleziono CV. Wgraj PDF do {self.ctx.paths.cv} i ustaw 'cv_path' w profile.yaml."
         )
 
-    def _enrich(self, record: OfferRecord) -> None:
+    def _extract_links(self, offer) -> None:
+        if not offer.description:
+            return
+        emails = find_emails(offer.description)
+        chosen = choose_contact_email(emails, offer.description, allow_personal=True)
+        if chosen and not offer.contact_email:
+            offer.contact_email = chosen
+            if offer.apply_method == "portal":
+                offer.apply_method = "email"
+        apply_url = find_apply_url(offer.description)
+        if apply_url and not offer.apply_url:
+            offer.apply_url = apply_url
+            offer.apply_method = "external"
+
+    def _enrich(self, record: OfferRecord, *, force: bool = False) -> None:
         offer = record.offer
-        if offer.description:
-            if not offer.contact_email:
-                emails = find_emails(offer.description)
-                chosen = choose_contact_email(emails, offer.description, allow_personal=True)
-                if chosen:
-                    offer.contact_email = chosen
-                    if offer.apply_method == "portal":
-                        offer.apply_method = "email"
+        if offer.description and not force:
+            self._extract_links(offer)
             return
         source = SOURCES.get(offer.source)
         if not source:
@@ -163,10 +172,24 @@ class ApplicationService:
         try:
             source.enrich(offer, client)
             record.offer = offer
+            self._extract_links(offer)
         except Exception as exc:
             self.log(f"  [enrich] nie udało się pobrać opisu: {exc}")
         finally:
             client.close()
+
+    def enrich_record(self, record: OfferRecord) -> Offer:
+        """Dociąga opis, e-mail i link ATS; zapisuje bez zmiany decyzji o ofercie."""
+        self._enrich(record, force=True)
+        if record.status not in {"rejected", "expired"}:
+            self.db.upsert_offer(
+                record.offer,
+                score=record.score,
+                accepted=True,
+                reasons=record.reasons,
+                matched_skills=record.matched_skills,
+            )
+        return record.offer
 
     def prepare(self, record: OfferRecord) -> PrepareResult:
         if record.status == "rejected":

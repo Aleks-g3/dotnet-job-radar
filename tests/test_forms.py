@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from jobradar.forms import _FILL_JS, _cv_input
+from jobradar.forms import _FILL_JS, _cv_input, _dismiss_skip, _highlight_consents
 
 playwright_api = pytest.importorskip("playwright.sync_api")
 
@@ -85,4 +85,52 @@ def test_filler_skips_company_and_search_fields(tmp_path: Path):
         assert result["filled"] == ["name"]
         assert page.input_value("input[name=company]") == ""
         assert page.input_value("input[name=name]") == "Jan Kowalski"
+        browser.close()
+
+
+def test_skip_button_is_clicked(tmp_path: Path):
+    html = tmp_path / "modal.html"
+    html.write_text(
+        '<div id="modal"><button id="skip">Skip</button></div>'
+        '<script>document.getElementById("skip").onclick = () => '
+        'document.getElementById("modal").remove();</script>',
+        encoding="utf-8",
+    )
+    with playwright_api.sync_playwright() as playwright:
+        browser = _launch(playwright)
+        page = browser.new_page()
+        page.goto(html.as_uri())
+        assert _dismiss_skip(page, lambda *_: None) is True
+        assert page.locator("#modal").count() == 0
+        browser.close()
+
+
+def test_filler_reads_label_from_previous_sibling(tmp_path: Path):
+    html = tmp_path / "ats.html"
+    html.write_text(
+        '<div><div>Name and surname*</div><div><input type="text"></div></div>',
+        encoding="utf-8",
+    )
+    with playwright_api.sync_playwright() as playwright:
+        browser = _launch(playwright)
+        page = browser.new_page()
+        page.goto(html.as_uri())
+        result = page.evaluate(_FILL_JS, {"profile": PROFILE, "letter": ""})
+        assert result["filled"] == ["name"]
+        assert page.input_value("input") == "Jan Kowalski"
+        browser.close()
+
+
+def test_required_consents_are_highlighted(tmp_path: Path):
+    html = tmp_path / "consent.html"
+    html.write_text(
+        '<label><input type="checkbox"> I am applying for recruitment process!</label>'
+        '<label><input type="checkbox"> Newsletter</label>',
+        encoding="utf-8",
+    )
+    with playwright_api.sync_playwright() as playwright:
+        browser = _launch(playwright)
+        page = browser.new_page()
+        page.goto(html.as_uri())
+        assert _highlight_consents(page) == 1
         browser.close()

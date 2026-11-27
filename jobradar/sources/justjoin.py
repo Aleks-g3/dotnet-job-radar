@@ -6,7 +6,7 @@ from typing import Any
 from ..http import PoliteClient
 from ..models import Offer, Salary, Workplace
 from ..normalize import normalize_seniority
-from ..utils import choose_contact_email, find_emails, parse_datetime, strip_html
+from ..utils import choose_contact_email, find_apply_url, find_emails, html_links, parse_datetime, strip_html
 from .base import (
     embedded_arrays,
     flight_text,
@@ -103,7 +103,8 @@ def _enrich(offer: Offer, client: PoliteClient) -> Offer:
     if not posting:
         return offer
 
-    description = strip_html(str(posting.get("description") or ""))
+    raw_description = str(posting.get("description") or "")
+    description = strip_html(raw_description)
     if description:
         offer.description = description
     if not offer.company:
@@ -128,6 +129,10 @@ def _enrich(offer: Offer, client: PoliteClient) -> Offer:
         offer.contact_email = chosen
         if offer.apply_method == "portal":
             offer.apply_method = "email"
+    apply_url = find_apply_url(raw_description, extra_urls=html_links(raw_description))
+    if apply_url:
+        offer.apply_url = apply_url
+        offer.apply_method = "external"
     return offer
 
 

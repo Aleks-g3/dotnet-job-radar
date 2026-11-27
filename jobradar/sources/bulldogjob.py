@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 from ..http import PoliteClient
 from ..models import Offer, Salary, Workplace
 from ..normalize import ascii_fold, normalize_seniority
-from ..utils import choose_contact_email, find_emails, parse_datetime, strip_html
+from ..utils import choose_contact_email, find_apply_url, find_emails, html_links, parse_datetime, strip_html
 from .base import is_remote_posting, job_posting, location_name, with_page
 
 SOURCE = "bulldogjob"
@@ -101,7 +101,8 @@ def offers_from_html(html: str) -> list[Offer]:
 
 def apply_posting(offer: Offer, posting: dict[str, Any]) -> Offer:
     """Uzupełnia ofertę opisem i szczegółami ze strony oferty (JSON-LD)."""
-    offer.description = strip_html(str(posting.get("description") or ""))
+    raw_description = str(posting.get("description") or "")
+    offer.description = strip_html(raw_description)
     organization = posting.get("hiringOrganization") or {}
     if isinstance(organization, dict) and organization.get("name") and not offer.company:
         offer.company = str(organization["name"]).strip()
@@ -127,6 +128,10 @@ def apply_posting(offer: Offer, posting: dict[str, Any]) -> Offer:
     if chosen:
         offer.contact_email = chosen
         offer.apply_method = "email"
+    apply_url = find_apply_url(raw_description, extra_urls=html_links(raw_description))
+    if apply_url:
+        offer.apply_url = apply_url
+        offer.apply_method = "external"
     return offer
 
 
