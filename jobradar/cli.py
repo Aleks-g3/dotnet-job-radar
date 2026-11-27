@@ -9,7 +9,7 @@ from pathlib import Path
 from .applications import ApplicationService
 from .config import AppContext, ConfigError, load_context, validate_profile
 from .db import RadarDB
-from .emailer import EmailError
+from .emailer import EmailConfig, EmailError, build_message, send_message, validate_recipient
 from .filters import FilterRules
 from .labels import channel_label, status_label
 from .notify import send_digest
@@ -268,6 +268,54 @@ def cmd_mark(args: argparse.Namespace) -> int:
         db.close()
 
 
+def cmd_smtp_test(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    cfg = EmailConfig.from_env(ctx.env, ctx.profile)
+    if not cfg.enabled:
+        print("Brak konfiguracji SMTP: uzupełnij SMTP_HOST, SMTP_USER i SMTP_PASSWORD w .env.")
+        return 1
+    try:
+        recipient = validate_recipient(args.to or str(ctx.profile.get("email") or ""))
+    except EmailError as exc:
+        print(f"Niepoprawny odbiorca testu: {exc}")
+        return 1
+
+    body = (
+        "To wiadomość testowa z radaru ofert .NET.\n\n"
+        "Jeśli ją widzisz, konfiguracja SMTP działa i radar może wysyłać aplikacje "
+        "po Twoim zatwierdzeniu."
+    )
+    try:
+        message = build_message(
+            cfg,
+            recipient=recipient,
+            subject="Radar .NET — test SMTP",
+            body=body,
+        )
+    except EmailError as exc:
+        print(f"Nie udało się zbudować wiadomości: {exc}")
+        return 1
+
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("Brak interaktywnej konsoli — dodaj --yes, aby potwierdzić wysyłkę testu.")
+            return 1
+        answer = input(f"Wysłać testową wiadomość na {recipient}? [y/N]: ").strip().lower()
+        if answer != "y":
+            print("Anulowano.")
+            return 0
+
+    try:
+        message_id = send_message(cfg, message)
+    except EmailError as exc:
+        print(f"Test SMTP nieudany: {exc}")
+        return 1
+    print(f"Test SMTP OK — wiadomość wysłana na {recipient}.")
+    print(f"  Message-ID: {message_id}")
+    print(f"  Serwer: {cfg.host}:{cfg.port} ({cfg.security})")
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     ctx = _context(args)
     db = RadarDB(ctx.paths.db)
@@ -360,6 +408,11 @@ def build_parser() -> argparse.ArgumentParser:
     mark = subparsers.add_parser("mark", help="oznacz aplikację wysłaną ręcznie (portal/ATS)")
     mark.add_argument("id", nargs="+", help="fragment ID oferty")
     mark.set_defaults(func=cmd_mark)
+
+    smtp_test = subparsers.add_parser("smtp-test", help="wyślij testową wiadomość przez SMTP z .env")
+    smtp_test.add_argument("--to", help="odbiorca testu (domyślnie Twój e-mail z profilu)")
+    smtp_test.add_argument("--yes", action="store_true", help="nie pytaj o potwierdzenie")
+    smtp_test.set_defaults(func=cmd_smtp_test)
 
     profile = subparsers.add_parser("profile", help="sprawdź kompletność profile.yaml")
     profile.set_defaults(func=cmd_profile)

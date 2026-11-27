@@ -46,6 +46,7 @@ python main.py scan --open                  # skan + paczki + raport HTML
 | `python main.py send --limit 3` | wysyła zatwierdzone aplikacje (pyta o każdą; `--yes` pomija pytania) |
 | `python main.py send --dry-run` | buduje wiadomości i sprawdza załączniki, nic nie wysyła |
 | `python main.py mark <id>` | oznacza aplikację wysłaną ręcznie przez portal/ATS |
+| `python main.py smtp-test` | wysyła testową wiadomość, żeby sprawdzić SMTP z `.env` |
 | `python main.py status` | liczby ze bazy, ostatni skan, stan SMTP |
 | `python main.py report --open` | regeneruje i otwiera raport HTML |
 
@@ -91,6 +92,10 @@ SMTP_FROM=twoj.adres@gmail.com
 ```
 
 Test bez wysyłki: `python main.py send --dry-run`.
+
+Test samego SMTP (wysyła krótką wiadomość na Twój adres): `python main.py smtp-test`.
+Gmail wymaga **16-znakowego hasła aplikacji** (bez spacji) i włączonego 2FA — zwykłe hasło
+do konta nie zadziała.
 
 Jeśli nie chcesz konfigurować SMTP, otwórz `aplikacja.eml` z paczki — mail klient otworzy
 gotowy szkic z adresatem, tematem, listem i CV w załączniku; wystarczy kliknąć „Wyślij”.
@@ -199,10 +204,9 @@ Testy: `pip install -r requirements-dev.txt && python -m pytest -q`.
 
 ## Weryfikacja profilu
 
-Dane w `profile.yaml` pochodzą z Twojego CV (wersja PL). Przed pierwszym `send` potwierdź:
-
-1. **Obecnego pracodawcę i okresy zatrudnienia** — wpisy w profilu muszą być zgodne z CV.
-2. **Oczekiwania finansowe i dostępność** — celowo puste, żeby list ich nie zmyślał.
+Dane w `profile.yaml` pochodzą z Twojego CV. Obecny pracodawca jest ustawiony na pracodawca
+(do potwierdzenia w profilu). Przed pierwszym `send` sprawdź też okresy zatrudnienia oraz
+— jeśli chcesz je podawać — oczekiwania finansowe i dostępność.
 
 `profile.yaml` jest lokalny i wpisany do `.gitignore`; nie trafia do repozytorium.
 

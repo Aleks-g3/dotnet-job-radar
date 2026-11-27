@@ -116,6 +116,16 @@ def send_message(cfg: EmailConfig, message: EmailMessage) -> str:
                 if cfg.user:
                     smtp.login(cfg.user, cfg.password)
                 smtp.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise EmailError(
+            "Autoryzacja SMTP odrzucona. Dla Gmaila użyj 16-znakowego hasła aplikacji "
+            "(bez spacji) i upewnij się, że konto ma włączone uwierzytelnianie dwuetapowe."
+        ) from exc
+    except smtplib.SMTPServerDisconnected as exc:
+        raise EmailError(
+            "Serwer SMTP przerwał połączenie podczas logowania. Sprawdź hasło aplikacji "
+            "(Gmail: 16 znaków), 2FA oraz dostęp sieci/firewalla."
+        ) from exc
     except (smtplib.SMTPException, OSError) as exc:
         raise EmailError(f"SMTP: {exc}") from exc
     return str(message["Message-ID"] or "")
