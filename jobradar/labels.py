@@ -23,6 +23,7 @@ WORKPLACE_LABELS = {
 CHANNEL_LABELS = {
     "email": "e-mail",
     "manual": "ręcznie",
+    "form": "formularz",
     "external": "zewnętrzny",
     "portal": "portal",
 }

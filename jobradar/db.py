@@ -286,9 +286,9 @@ class RadarDB:
         self.update_application(offer_id, status="sent", sent_at=now, message_id=message_id)
         self.set_status(offer_id, "sent")
 
-    def mark_applied_manually(self, offer_id: str) -> None:
+    def mark_applied_manually(self, offer_id: str, *, channel: str = "manual") -> None:
         now = _now()
-        self.update_application(offer_id, status="sent", channel="manual", sent_at=now)
+        self.update_application(offer_id, status="sent", channel=channel, sent_at=now)
         self.set_status(offer_id, "sent")
 
     def mark_manual(self, offer_id: str, *, package_dir: str) -> None:

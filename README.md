@@ -46,6 +46,7 @@ python main.py scan --open                  # skan + paczki + raport HTML
 | `python main.py send --limit 3` | wysyła zatwierdzone aplikacje (pyta o każdą; `--yes` pomija pytania) |
 | `python main.py send --dry-run` | buduje wiadomości i sprawdza załączniki, nic nie wysyła |
 | `python main.py mark <id>` | oznacza aplikację wysłaną ręcznie przez portal/ATS |
+| `python main.py form <id>` | otwiera formularz oferty w przeglądarce, wypełnia pola i CV (bez wysyłki) |
 | `python main.py smtp-test` | wysyła testową wiadomość, żeby sprawdzić SMTP z `.env` |
 | `python main.py status` | liczby ze bazy, ostatni skan, stan SMTP |
 | `python main.py report --open` | regeneruje i otwiera raport HTML |
@@ -99,6 +100,26 @@ do konta nie zadziała.
 
 Jeśli nie chcesz konfigurować SMTP, otwórz `aplikacja.eml` z paczki — mail klient otworzy
 gotowy szkic z adresatem, tematem, listem i CV w załączniku; wystarczy kliknąć „Wyślij”.
+
+### Formularze (tryb assisted)
+
+```powershell
+python main.py form <id>                  # otwiera stronę oferty / ATS i wypełnia formularz
+python main.py form <id> --url https://...  # wskaż bezpośredni link do formularza
+```
+
+Radar uruchamia widoczną przeglądarkę (Edge/Chrome przez Playwright) i próbuje wypełnić:
+imię, nazwisko, e-mail, telefon, LinkedIn, GitHub, portfolio, list motywacyjny oraz CV.
+Pola są podświetlane, a zrzut ekranu trafia do `data/forms/`. **Nic nie jest wysyłane
+automatycznie** — sprawdzasz dane i klikasz „Wyślij” sam. Po powrocie do konsoli możesz
+od razu oznaczyć aplikację jako wysłaną (`y`).
+
+- Brak logowania, obchodzenia CAPTCHA i auto-submit — to świadome ograniczenia.
+- Profil przeglądarki jest trwały (`data/browser-profile`), więc możesz ręcznie zalogować się
+  na portal i skorzystać z niego przy kolejnych ofertach.
+- Jeśli nie masz Edge/Chrome: `python -m playwright install chromium`.
+- Formularze portalowe (JustJoin/NoFluffJobs) często wymagają logowania — wtedy otwiera się
+  strona oferty, a resztę kończysz ręcznie; linki ATS wypełnią się automatycznie.
 
 ### Co chroni Cię przed masową wysyłką
 
@@ -194,9 +215,10 @@ jobradar/
   filters.py      # reguły roli i lokalizacji
   letters.py      # szablon + opcjonalny LLM
   applications.py # paczki, zatwierdzanie, wysyłka
+  forms.py        # asystent formularzy Playwright (wypełnianie, bez wysyłki)
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 88 testów offline (parsery, filtry, paczki, SMTP, raport)
+tests/            # 90 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.
@@ -213,11 +235,14 @@ Dane w `profile.yaml` pochodzą z Twojego CV. Obecny pracodawca jest ustawiony n
 ## Uwaga prawna
 
 Narzędzie automatyzuje Twoje własne aplikacje. To Ty pozostajesz nadawcą każdego e-maila
-i administratorem przetwarzanych danych. Kontaktuje się wyłącznie z adresami opublikowanymi
-w wybranych ofertach i tylko po Twoim zatwierdzeniu. Respektuj regulaminy i `robots.txt`
-portali; nie pozyskuj danych masowo i nie redystrybuuj ogłoszeń. Jeśli korzystasz z chmurowego
+i administratorem przetwarzanych danych. Asystent formularzy tylko wypełnia pola w Twojej
+przeglądarce — wysyłkę zatwierdzasz kliknięciem i ponosisz odpowiedzialność za zgodność
+z regulaminem portalu. Kontaktuje się wyłącznie z adresami opublikowanymi w wybranych
+ofertach i tylko po Twoim zatwierdzeniu. Respektuj regulaminy i `robots.txt` portali;
+nie pozyskuj danych masowo i nie redystrybuuj ogłoszeń. Jeśli korzystasz z chmurowego
 LLM, sprawdź jego warunki przetwarzania danych (RODO art. 28/46). To nie jest porada prawna.
 
 `data/radar.sqlite3` i paczki zawierają dane osobowe (CV, listy, adresy rekruterów) w formie
-niezaszyfrowanej. Włącz szyfrowanie dysku (BitLocker/FileVault), nie synchronizuj katalogu
-`data/` do chmury i trzymaj repozytorium jako prywatne.
+niezaszyfrowanej. Profil przeglądarki (`data/browser-profile`) zawiera ciasteczka sesji portali.
+Włącz szyfrowanie dysku (BitLocker/FileVault), nie synchronizuj katalogu `data/` do chmury
+i trzymaj repozytorium jako prywatne.

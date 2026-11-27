@@ -316,6 +316,80 @@ def cmd_smtp_test(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_form(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    db = RadarDB(ctx.paths.db)
+    service = ApplicationService(ctx, db)
+    try:
+        offer_id = db.find_offer_id(args.id)
+        if not offer_id:
+            print(f"Nie znaleziono jednoznacznie oferty dla: {args.id}")
+            return 1
+        record = db.get_offer(offer_id)
+        if not record:
+            print(f"Brak oferty {offer_id}")
+            return 1
+        if record.status == "rejected":
+            print("Ta oferta została odrzucona przez filtry — nie otwieram formularza.")
+            return 1
+        application = db.application(offer_id)
+        if application and application.get("status") == "sent":
+            print("Ta aplikacja została już oznaczona jako wysłana.")
+            return 1
+
+        if not application or not application.get("body"):
+            prepared = service.prepare(record)
+            print(f"Przygotowano list i paczkę: {prepared.package_dir}")
+            application = db.application(offer_id) or {}
+
+        url = args.url or record.offer.apply_url or record.offer.url
+        letter = str(application.get("body") or "")
+        try:
+            cv_path = service.cv_path()
+        except EmailError as exc:
+            print(f"Brak CV: {exc}")
+            return 1
+
+        print(f"\nFormularz: {record.offer.title} — {record.offer.company}")
+        print(f"  URL: {url}")
+        print("  Wypełniam rozpoznane pola i CV; nic nie zostanie wysłane automatycznie.\n")
+
+        from .forms import BrowserUnavailable, run_form_session
+
+        try:
+            result = run_form_session(
+                url=url,
+                ctx=ctx,
+                offer=record.offer,
+                letter=letter,
+                cv_path=cv_path,
+                log=print,
+                headless=args.headless,
+                screenshot_dir=ctx.paths.db.parent / "forms",
+                wait_for_user=not args.no_wait and not args.headless,
+            )
+        except BrowserUnavailable as exc:
+            print(f"Nie mogę otworzyć przeglądarki: {exc}")
+            return 1
+
+        if result.filled or result.uploaded:
+            db.update_application(offer_id, channel="form")
+            db.set_status(offer_id, "manual")
+
+        if result.filled or result.uploaded:
+            if sys.stdin.isatty() and not args.no_wait and not args.headless:
+                answer = input("Czy wysłałeś aplikację? [y/N]: ").strip().lower()
+                if answer == "y":
+                    db.mark_applied_manually(offer_id, channel="form")
+                    print("Oznaczono jako wysłaną (formularz).")
+            else:
+                print(f"Po wysłaniu oznacz: python main.py mark {offer_id}")
+        _refresh_report(ctx, db)
+        return 0
+    finally:
+        db.close()
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     ctx = _context(args)
     db = RadarDB(ctx.paths.db)
@@ -413,6 +487,13 @@ def build_parser() -> argparse.ArgumentParser:
     smtp_test.add_argument("--to", help="odbiorca testu (domyślnie Twój e-mail z profilu)")
     smtp_test.add_argument("--yes", action="store_true", help="nie pytaj o potwierdzenie")
     smtp_test.set_defaults(func=cmd_smtp_test)
+
+    form = subparsers.add_parser("form", help="otwórz formularz oferty i wypełnij go (bez wysyłki)")
+    form.add_argument("id", help="fragment ID oferty")
+    form.add_argument("--url", help="własny adres formularza (np. link ATS)")
+    form.add_argument("--headless", action="store_true", help="uruchom bez okna (tylko test)")
+    form.add_argument("--no-wait", action="store_true", help="nie czekaj na Enter po wypełnieniu")
+    form.set_defaults(func=cmd_form)
 
     profile = subparsers.add_parser("profile", help="sprawdź kompletność profile.yaml")
     profile.set_defaults(func=cmd_profile)
