@@ -82,3 +82,22 @@ def test_rejected_rows_hidden_by_default(tmp_path: Path):
     html = out.read_text(encoding="utf-8")
     assert re.search(r'<tr[^>]*data-decision="rejected"[^>]*hidden', html)
     assert 'value="accepted" checked' in html
+
+
+def test_new_offers_are_badged(tmp_path: Path):
+    record = make_record(".NET Developer")
+    out = render_report([record], {}, output=tmp_path / "new.html", new_keys={record.offer.key})
+    html = out.read_text(encoding="utf-8")
+    assert "Nowe trafione" in html
+    assert "chip-new" in html
+
+
+def test_expired_offers_have_scope_and_chip(tmp_path: Path):
+    record = make_record(".NET Developer")
+    record.status = "expired"
+    out = render_report([record], {"expired": 1}, output=tmp_path / "expired.html")
+    html = out.read_text(encoding="utf-8")
+    assert 'value="expired"' in html
+    assert "chip-expired" in html
+    assert "Wygasłe <b>1</b>" in html
+    assert re.search(r'<tr[^>]*data-decision="expired"[^>]*hidden', html)

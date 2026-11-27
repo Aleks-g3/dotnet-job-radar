@@ -113,6 +113,7 @@ Najważniejsze sekcje `config.yaml`:
 | `filters.location` | `onsite_cities`, `allow_tricity`, `accept_remote`, `accept_hybrid` |
 | `filters.seniority.blocked` | np. `[intern, junior]` |
 | `filters.min_monthly_salary` | 0 = bez filtra |
+| `expire_after_days` | po ilu dniach nieobecności na portalach oferta staje się „wygasła” (domyślnie 3) |
 | `sources.*.searches` | adresy listingów; możesz dodać własne zapytania |
 | `application.*` | e-mail, zgoda, dzienny limit, auto-przygotowanie paczek |
 | `letter.mode` | `template` (domyślnie, bez chmury), `llm`, `auto` |
@@ -190,7 +191,7 @@ jobradar/
   applications.py # paczki, zatwierdzanie, wysyłka
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 85 testów offline (parsery, filtry, paczki, SMTP, raport)
+tests/            # 88 testów offline (parsery, filtry, paczki, SMTP, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.

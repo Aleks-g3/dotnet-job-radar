@@ -22,6 +22,7 @@ class ScanResult:
     accepted: int = 0
     rejected: int = 0
     new: int = 0
+    expired: int = 0
     duplicates: int = 0
     errors: list[str] = field(default_factory=list)
     report_path: Path | None = None
@@ -115,11 +116,13 @@ class Scanner:
             groups.setdefault(fingerprint(pair[0]), []).append(pair)
 
         result.duplicates = len(evaluated) - len(groups)
+        seen_ids: list[str] = []
         for group in groups.values():
             offer, decision = max(
                 group,
                 key=lambda pair: (pair[1].accepted, pair[1].score, len(pair[0].skills)),
             )
+            seen_ids.append(offer.key)
             is_new = self.db.upsert_offer(
                 offer,
                 score=decision.score,
@@ -135,15 +138,21 @@ class Scanner:
             else:
                 result.rejected += 1
 
+        result.expired = self.db.expire_missing(
+            seen_ids,
+            int(self.config.get("expire_after_days", 3)),
+        )
+
         records = self.db.report_rows()
         result.accepted_records = [
-            record for record in records if record.status != "rejected" and record.status != "sent"
+            record for record in records if record.status not in {"rejected", "expired", "sent"}
         ]
         result.report_path = render_report(
             records,
             self.db.stats(),
             output=self.ctx.paths.reports / "latest.html",
             onsite_cities=self.rules.location.onsite_cities,
+            new_keys=set(result.new_accepted_keys),
         )
         self.db.record_run(
             started_at=started_at,

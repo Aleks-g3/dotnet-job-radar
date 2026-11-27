@@ -10,6 +10,7 @@ STATUS_LABELS = {
     "sent": "wysłana",
     "manual": "ręcznie",
     "failed": "błąd",
+    "expired": "wygasła",
 }
 
 WORKPLACE_LABELS = {

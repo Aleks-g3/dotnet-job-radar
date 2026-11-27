@@ -35,11 +35,19 @@ def _open(path: Path) -> None:
 
 def _refresh_report(ctx: AppContext, db: RadarDB) -> Path:
     rules = FilterRules.from_config(ctx.config.get("filters"), ctx.profile)
+    records = db.report_rows()
+    last_run = db.last_run()
+    new_keys = (
+        {record.offer.key for record in records if record.first_seen >= str(last_run["started_at"])}
+        if last_run
+        else set()
+    )
     return render_report(
-        db.report_rows(),
+        records,
         db.stats(),
         output=ctx.paths.reports / "latest.html",
         onsite_cities=rules.location.onsite_cities,
+        new_keys=new_keys,
     )
 
 
@@ -54,10 +62,16 @@ def cmd_scan(args: argparse.Namespace) -> int:
     db = RadarDB(ctx.paths.db)
     try:
         result = Scanner(ctx, db).scan()
-        print_summary(result.accepted_records)
+        new_keys = set(result.new_accepted_keys)
+        new_records = [record for record in result.accepted_records if record.offer.key in new_keys]
+        if new_records:
+            print_summary(new_records, heading="Nowe trafione oferty w tym skanie")
+        else:
+            print_summary(result.accepted_records)
         print(
             f"\nPodsumowanie: znaleziono {result.found}, trafnych {result.accepted}, "
-            f"odrzuconych {result.rejected}, nowych w bazie {result.new}, duplikatów {result.duplicates}"
+            f"nowych trafnych {len(new_records)}, odrzuconych {result.rejected}, "
+            f"wygasłych {result.expired}, nowych w bazie {result.new}, duplikatów {result.duplicates}"
         )
         if result.errors:
             print("\nBłędy źródeł:")
@@ -263,7 +277,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         print("Stan radaru")
         print(f"  baza: {ctx.paths.db}")
         print(f"  trafione ogółem: {stats.get('matched', 0)}")
-        for key in ("new", "accepted", "prepared", "approved", "manual", "sent", "rejected", "failed"):
+        for key in ("new", "accepted", "prepared", "approved", "manual", "sent", "expired", "rejected", "failed"):
             print(f"  {status_label(key):<14}: {stats.get(key, 0)}")
         print(f"  aplikacje wysłane: {stats.get('applications_sent', 0)}")
         print(f"  aplikacje oczekujące: {stats.get('applications_pending', 0)}")

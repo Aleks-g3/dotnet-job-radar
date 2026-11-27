@@ -37,6 +37,24 @@ def test_upsert_is_idempotent(tmp_path: Path):
     db.close()
 
 
+def test_expire_missing_and_renew(tmp_path: Path):
+    db = RadarDB(tmp_path / "radar.sqlite3")
+    offer = make_offer()
+    db.upsert_offer(offer, score=70, accepted=True, reasons=[], matched_skills=[])
+    db.connection.execute(
+        "UPDATE offers SET last_seen = '2020-01-01T00:00:00+00:00' WHERE id = ?", (offer.key,)
+    )
+    db.connection.commit()
+
+    assert db.expire_missing([], 3) == 0
+    assert db.expire_missing(["inna-oferta"], 3) == 1
+    assert db.get_offer(offer.key).status == "expired"
+
+    db.upsert_offer(offer, score=70, accepted=True, reasons=[], matched_skills=[])
+    assert db.get_offer(offer.key).status == "accepted"
+    db.close()
+
+
 def test_status_and_application_flow(tmp_path: Path):
     db = RadarDB(tmp_path / "radar.sqlite3")
     offer = make_offer()

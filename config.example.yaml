@@ -16,6 +16,9 @@ cache_ttl_seconds: 900
 # Odrzucaj oferty starsze niż N dni (0 = bez limitu).
 max_age_days: 45
 
+# Oferty nieobecne na portalach przez N dni oznaczamy jako wygasłe.
+expire_after_days: 3
+
 filters:
   role:
     title_terms:

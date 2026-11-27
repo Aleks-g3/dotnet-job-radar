@@ -5,7 +5,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +108,7 @@ class RadarDB:
         """Zapisuje ofertę. Zwraca True, gdy oferta jest nowa w bazie."""
         existing = self.connection.execute("SELECT status FROM offers WHERE id = ?", (offer.key,)).fetchone()
         status = "accepted" if accepted else "rejected"
-        if existing and existing["status"] not in {"new", "accepted", "rejected"}:
+        if existing and existing["status"] not in {"new", "accepted", "rejected", "expired"}:
             status = existing["status"]
         now = _now()
         payload = {
@@ -155,6 +155,20 @@ class RadarDB:
         self.connection.execute("UPDATE offers SET status = ? WHERE id = ?", (status, offer_id))
         self.connection.commit()
 
+    def expire_missing(self, seen_ids: list[str], after_days: int) -> int:
+        """Oznacza jako wygasłe oferty, których nie było na portalach od N dni."""
+        if not seen_ids or after_days <= 0:
+            return 0
+        cutoff = (datetime.now(UTC) - timedelta(days=after_days)).isoformat(timespec="seconds")
+        placeholders = ", ".join("?" for _ in seen_ids)
+        cursor = self.connection.execute(
+            f"UPDATE offers SET status = 'expired' "
+            f"WHERE status IN ('accepted', 'new') AND last_seen < ? AND id NOT IN ({placeholders})",
+            [cutoff, *seen_ids],
+        )
+        self.connection.commit()
+        return cursor.rowcount
+
     def get_offer(self, offer_id: str) -> OfferRecord | None:
         row = self.connection.execute("SELECT * FROM offers WHERE id = ?", (offer_id,)).fetchone()
         return self._to_record(row) if row else None
@@ -183,7 +197,7 @@ class RadarDB:
             clauses.append(f"status IN ({', '.join('?' for _ in values)})")
             params.extend(values)
         if accepted_only:
-            clauses.append("status != 'rejected'")
+            clauses.append("status NOT IN ('rejected', 'expired')")
         if clauses:
             query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY score DESC, COALESCE(published_at, last_seen) DESC"
@@ -289,7 +303,8 @@ class RadarDB:
                    a.recipient AS app_recipient, a.sent_at AS app_sent_at, a.error AS app_error
             FROM offers o
             LEFT JOIN applications a ON a.offer_id = o.id
-            ORDER BY (o.status = 'rejected') ASC, o.score DESC, o.last_seen DESC
+            ORDER BY CASE o.status WHEN 'rejected' THEN 2 WHEN 'expired' THEN 1 ELSE 0 END,
+                     o.score DESC, o.last_seen DESC
             """
         ).fetchall()
         records = []
@@ -311,7 +326,9 @@ class RadarDB:
         rows = self.connection.execute("SELECT status, COUNT(*) AS n FROM offers GROUP BY status").fetchall()
         stats = {row["status"]: int(row["n"]) for row in rows}
         stats["matched"] = int(
-            self.connection.execute("SELECT COUNT(*) AS n FROM offers WHERE status != 'rejected'").fetchone()["n"]
+            self.connection.execute(
+                "SELECT COUNT(*) AS n FROM offers WHERE status NOT IN ('rejected', 'expired')"
+            ).fetchone()["n"]
         )
         stats["applications_sent"] = int(
             self.connection.execute("SELECT COUNT(*) AS n FROM applications WHERE status = 'sent'").fetchone()["n"]

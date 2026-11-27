@@ -25,9 +25,14 @@ def _score_badge(record: OfferRecord) -> str:
     if record.status == "rejected":
         return '<span class="muted" title="Oferta odrzucona przez filtry — nie liczono dopasowania">—</span>'
     tier = "high" if record.score >= 80 else "mid" if record.score >= 65 else "low"
+    title = (
+        "Oferta wygasła — nie ma jej już na portalu"
+        if record.status == "expired"
+        else f"Dopasowanie do profilu: {record.score}/100"
+    )
     return (
         f'<span class="score-badge" data-tier="{tier}" '
-        f'title="Dopasowanie do profilu: {record.score}/100">{record.score}</span>'
+        f'title="{title}">{record.score}</span>'
     )
 
 
@@ -110,11 +115,18 @@ def _package_button(record: OfferRecord, report_dir: Path) -> str:
     return f'<a class="btn btn-ghost" href="{escape(href)}" title="Otwórz paczkę z listem i CV">paczka aplikacyjna</a>'
 
 
-def _row(record: OfferRecord, *, show_email: bool, onsite_cities: list[str], report_dir: Path) -> str:
+def _row(
+    record: OfferRecord,
+    *,
+    show_email: bool,
+    onsite_cities: list[str],
+    report_dir: Path,
+    is_new: bool = False,
+) -> str:
     offer = record.offer
     application = record.application or {}
     status = _application_status(record)
-    decision = "rejected" if record.status == "rejected" else "accepted"
+    decision = "expired" if record.status == "expired" else "rejected" if record.status == "rejected" else "accepted"
     reasons = " • ".join(record.reasons)
     matched = ", ".join(record.matched_skills)
     details = " · ".join(
@@ -170,6 +182,7 @@ def _row(record: OfferRecord, *, show_email: bool, onsite_cities: list[str], rep
       <td class="date" data-label="Publikacja">{_published(record)}</td>
       <td data-label="Źródło"><span class="source">{escape(offer.source)}</span></td>
       <td data-label="Status">
+        {_status_chip("new") if is_new else ''}
         {_status_chip(decision)}
         {_status_chip(status) if status else ''}
       </td>
@@ -303,6 +316,7 @@ def _styles() -> str:
     .chip-prepared, .chip-approved { background: var(--warn-soft); color: var(--warn); }
     .chip-rejected, .chip-failed { background: var(--bad-soft); color: var(--bad); }
     .chip-manual { background: var(--accent-soft); color: var(--accent); }
+    .chip-expired { background: var(--neutral-soft); color: var(--text); }
     .btn {
       display: inline-block; padding: 6px 10px; border-radius: 8px; font-size: .82rem;
       background: var(--accent-soft); color: var(--accent); font-weight: 600;
@@ -460,16 +474,19 @@ def render_report(
     *,
     output: Path,
     onsite_cities: list[str] | None = None,
+    new_keys: set[str] | None = None,
     generated_at: datetime | None = None,
 ) -> Path:
     generated_at = generated_at or datetime.now()
     onsite = list(onsite_cities or ["Gdańsk", "Sopot"])
     onsite_label = " i ".join(onsite) if len(onsite) <= 2 else ", ".join(onsite)
+    new_keys = new_keys or set()
     sources = sorted({row.offer.source for row in rows})
     workplaces = sorted({row.offer.workplace.value for row in rows})
     total = len(rows)
-    accepted = sum(1 for row in rows if row.status != "rejected")
-    rejected = total - accepted
+    accepted = sum(1 for row in rows if row.status not in {"rejected", "expired"})
+    rejected = sum(1 for row in rows if row.status == "rejected")
+    expired_count = sum(1 for row in rows if row.status == "expired")
     has_email = any((row.application or {}).get("recipient") or row.offer.contact_email for row in rows)
 
     source_options = "".join(f'<option value="{escape(item)}">{escape(item)}</option>' for item in sources)
@@ -489,13 +506,27 @@ def render_report(
         else ""
     )
 
-    body_rows = "".join(_row(row, show_email=has_email, onsite_cities=onsite, report_dir=output.parent) for row in rows)
+    body_rows = "".join(
+        _row(
+            row,
+            show_email=has_email,
+            onsite_cities=onsite,
+            report_dir=output.parent,
+            is_new=row.offer.key in new_keys,
+        )
+        for row in rows
+    )
     email_header = '<th scope="col">E-mail</th>' if has_email else ""
     submitted = stats.get("applications_pending", 0)
     header_stats = [
         f'<span class="stat">Trafione <b>{accepted}</b></span>',
         f'<span class="stat">Odrzucone <b>{rejected}</b></span>',
     ]
+    if expired_count:
+        header_stats.append(f'<span class="stat">Wygasłe <b>{expired_count}</b></span>')
+    new_count = sum(1 for row in rows if row.offer.key in new_keys and row.status not in {"rejected", "expired"})
+    if new_count:
+        header_stats.append(f'<span class="stat">Nowe trafione <b>{new_count}</b></span>')
     if stats.get("applications_sent"):
         header_stats.append(f'<span class="stat">Aplikacje wysłane <b>{stats["applications_sent"]}</b></span>')
     if submitted:
@@ -528,6 +559,7 @@ def render_report(
         <label><input type="radio" name="scope" value="accepted" checked> Trafione <b>{accepted}</b></label>
         <label><input type="radio" name="scope" value="all"> Wszystkie <b>{total}</b></label>
         <label><input type="radio" name="scope" value="rejected"> Odrzucone <b>{rejected}</b></label>
+        {f'<label><input type="radio" name="scope" value="expired"> Wygasłe <b>{expired_count}</b></label>' if expired_count else ''}
       </div>
     </div>
     <button id="toggle-filters" type="button" class="btn btn-ghost mobile-only" aria-expanded="false" aria-controls="advanced-filters">Filtry</button>
@@ -597,9 +629,9 @@ def render_report(
     return output
 
 
-def print_summary(rows: list[OfferRecord], *, limit: int = 10) -> None:
-    accepted = [row for row in rows if row.status != "rejected"]
-    print(f"\n=== Trafione oferty: {len(accepted)} ===")
+def print_summary(rows: list[OfferRecord], *, limit: int = 10, heading: str = "Trafione oferty") -> None:
+    accepted = [row for row in rows if row.status not in {"rejected", "expired"}]
+    print(f"\n=== {heading}: {len(accepted)} ===")
     for record in accepted[:limit]:
         offer = record.offer
         salary = offer.salary.describe() if offer.salary else "brak widełek"
