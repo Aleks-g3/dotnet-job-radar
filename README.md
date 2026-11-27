@@ -177,6 +177,23 @@ letter:
 Chmurowy dostawca (OpenAI/OpenRouter) wymaga `allow_cloud: true` — to świadoma zgoda na
 przekazanie CV do procesora poza EOG (RODO art. 28/46) i zapoznanie się z jego DPA.
 
+### OpenRouter
+
+```dotenv
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=openai/gpt-4o-mini
+LLM_API_KEY=sk-or-v1-...
+```
+
+W `config.yaml` ustaw `letter.mode: auto`, `letter.llm.enabled: true` oraz
+`letter.llm.allow_cloud: true`. Nagłówki `HTTP-Referer`/`X-Title` są wysyłane automatycznie
+(możesz je nadpisać przez `letter.llm.referer` i `letter.llm.title`).
+
+**Ważne:** klucz musi mieć ustawiony limit/środki w panelu OpenRouter. Przy limicie `0`
+API zwraca 403, a radar bezpiecznie wraca do szablonu z komunikatem
+„limit/środki klucza OpenRouter wyczerpane”. Modele `:free` bywają rate-limitowane
+po stronie dostawcy i nie są polecane do codziennej pracy.
+
 ## Automatyzacja
 
 ### Windows Task Scheduler
@@ -227,7 +244,7 @@ jobradar/
   forms.py        # asystent formularzy Playwright (wypełnianie, bez wysyłki)
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 97 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
+tests/            # 98 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.

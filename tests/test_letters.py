@@ -91,8 +91,8 @@ def test_llm_output_with_prompt_injection_falls_back(monkeypatch):
     )
 
     class FakeResponse:
-        def raise_for_status(self):
-            return None
+        status_code = 200
+        text = ""
 
         def json(self):
             return {"choices": [{"message": {"content": injected}}]}
@@ -102,3 +102,21 @@ def test_llm_output_with_prompt_injection_falls_back(monkeypatch):
     result = build_letter(PROFILE, make_offer(), cfg)
     assert result.mode == "template"
     assert any("walidacji" in warning for warning in result.warnings)
+
+
+def test_openrouter_key_limit_falls_back_with_clear_message(monkeypatch):
+    class FakeResponse:
+        status_code = 403
+        text = '{"error":{"message":"Key limit exceeded (total limit)."}}'
+
+        def json(self):
+            return {}
+
+    monkeypatch.setattr("jobradar.letters.requests.post", lambda *args, **kwargs: FakeResponse())
+    cfg = {
+        "mode": "auto",
+        "llm": {"enabled": True, "allow_cloud": True, "base_url": "https://openrouter.ai/api/v1"},
+    }
+    result = build_letter(PROFILE, make_offer(), cfg)
+    assert result.mode == "template"
+    assert any("limit" in warning.lower() for warning in result.warnings)

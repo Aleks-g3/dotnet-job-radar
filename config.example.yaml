@@ -159,3 +159,6 @@ letter:
     # true = świadoma zgoda na wysłanie CV do dostawcy chmurowego (RODO art. 28/46).
     allow_cloud: false
     timeout: 90
+    # Opcjonalne nagłówki OpenRouter (HTTP-Referer / X-Title).
+    referer: https://localhost/dotnet-job-radar
+    title: DotNet Job Radar

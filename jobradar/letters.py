@@ -206,8 +206,12 @@ def _valid_letter(text: str, offer: Offer) -> bool:
     return offer.company.lower() in low or offer.title.lower() in low
 
 
+class LlmError(RuntimeError):
+    pass
+
+
 class LlmLetter:
-    """OpenAI-compatible chat endpoint — domyślnie lokalne Ollama, chmura tylko po zgodzie."""
+    """OpenAI-compatible chat endpoint — domyślnie lokalne Ollama, chmura po zgodzie."""
 
     def __init__(self, cfg: dict[str, Any], env: dict[str, str]) -> None:
         self.base_url = (env.get("LLM_BASE_URL") or cfg.get("base_url") or "http://localhost:11434/v1").rstrip("/")
@@ -215,6 +219,8 @@ class LlmLetter:
         self.model = env.get("LLM_MODEL") or cfg.get("model") or "qwen2.5:7b"
         self.allow_cloud = bool(cfg.get("allow_cloud", False))
         self.timeout = int(cfg.get("timeout", 90))
+        self.referer = str(cfg.get("referer") or "https://localhost/dotnet-job-radar")
+        self.title = str(cfg.get("title") or "DotNet Job Radar")
 
     @property
     def is_local(self) -> bool:
@@ -243,6 +249,9 @@ class LlmLetter:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        if "openrouter.ai" in self.base_url:
+            headers["HTTP-Referer"] = self.referer
+            headers["X-Title"] = self.title
         response = requests.post(
             f"{self.base_url}/chat/completions",
             headers=headers,
@@ -257,7 +266,15 @@ class LlmLetter:
             },
             timeout=self.timeout,
         )
-        response.raise_for_status()
+        if response.status_code != 200:
+            body = response.text.lower()
+            if "limit" in body or "insufficient" in body or response.status_code == 402:
+                raise LlmError("limit/środki klucza OpenRouter wyczerpane — ustaw limit w panelu OpenRouter")
+            if response.status_code == 401:
+                raise LlmError("klucz OpenRouter odrzucony (401)")
+            if response.status_code == 429:
+                raise LlmError("limit zapytań OpenRouter (429) — spróbuj później")
+            raise LlmError(f"OpenRouter/LLM zwrócił HTTP {response.status_code}")
         data = response.json()
         return str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
 
@@ -291,6 +308,9 @@ def build_letter(
 
     try:
         generated = _clean_llm_output(llm.complete(profile, offer, max_words))
+    except LlmError as exc:
+        warnings.append(f"LLM: {exc} — użyto szablonu.")
+        return LetterResult(text=fallback, mode="template", warnings=warnings)
     except (requests.RequestException, ValueError, KeyError) as exc:
         warnings.append(f"LLM niedostępny ({exc.__class__.__name__}) — użyto szablonu.")
         return LetterResult(text=fallback, mode="template", warnings=warnings)
