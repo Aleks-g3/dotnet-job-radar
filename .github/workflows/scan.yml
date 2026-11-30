@@ -8,14 +8,12 @@ on:
 
 jobs:
   scan:
+    # Ten workflow zapisuje dane osobowe (katalog data/, bazę radaru, profil CV)
+    # i cache'uje osobistą bazę — działa tylko w prywatnych forkach. Publiczne
+    # repozytorium go pomija, bo nie powinno zapisywać danych osobowych w CI.
+    if: github.event.repository.private == true
     runs-on: ubuntu-latest
     steps:
-      - name: Assert private repository
-        if: ${{ github.event.repository.private == false }}
-        run: |
-          echo "::error::Ten workflow zapisuje dane osobowe. Użyj prywatnego repozytorium."
-          exit 1
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5

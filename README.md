@@ -266,8 +266,8 @@ Testy: `pip install -r requirements-dev.txt && python -m pytest -q`.
 
 ## Weryfikacja profilu
 
-Dane w `profile.yaml` pochodzą z Twojego CV. Obecny pracodawca jest ustawiony na pracodawca
-(do potwierdzenia w profilu). Przed pierwszym `send` sprawdź też okresy zatrudnienia oraz
+Dane w `profile.yaml` pochodzą z Twojego CV. Obecny pracodawca jest podany w `profile.yaml`
+(do potwierdzenia). Przed pierwszym `send` sprawdź też okresy zatrudnienia oraz
 — jeśli chcesz je podawać — oczekiwania finansowe i dostępność.
 
 `profile.yaml` jest lokalny i wpisany do `.gitignore`; nie trafia do repozytorium.
