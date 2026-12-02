@@ -37,7 +37,7 @@ python main.py scan --open                  # skan + paczki + raport HTML
 
 | Komenda | Co robi |
 |---|---|
-| `python main.py scan` | skanuje portale, filtruje, zapisuje nowe oferty, generuje raport i paczki dla najlepszych trafień |
+| `python main.py scan` | skanuje portale, filtruje, zapisuje nowe oferty, generuje raport i paczki dla najlepszych trafień; wysyła digest e-mail/Telegram, jeśli są nowe oferty |
 | `python main.py run` | to samo co `scan` (czytelny alias do codziennego uruchomienia) |
 | `python main.py list` | lista ofert z bazy (`--status accepted`, `--all`, `--limit 50`) |
 | `python main.py prepare --limit 5` | przygotowuje paczki dla kolejnych trafionych ofert |
@@ -210,13 +210,39 @@ i klauzulą RODO, jeśli model ich nie dodał.
 
 ## Automatyzacja
 
-### Windows Task Scheduler
+### Windows (zalecane)
 
-Codziennie o 8:00 (podmień ścieżki):
+Gotowy runner i instalator zadania:
 
 ```powershell
-schtasks /Create /SC DAILY /TN "DotNetJobRadar" /ST 08:00 /TR "<ścieżka>\.venv\Scripts\python.exe <ścieżka>\main.py scan --no-notify"
+# codziennie o 08:00; uruchamia się też po obudzeniu, jeśli godzina została pominięta
+powershell -ExecutionPolicy Bypass -File scripts\install_task.ps1 -Time 08:00
 ```
+
+Co robi zadanie `DotNetJobRadar`:
+1. `main.py scan` — pobiera oferty, filtruje, oznacza wygasłe,
+2. generuje raport HTML i do 5 paczek aplikacyjnych (`auto_prepare_limit`),
+3. wysyła digest e-mail na Twój adres (SMTP z `.env`) oraz Telegram, jeśli skonfigurowany,
+4. loguje przebieg do `data/logs/radar-YYYY-MM-DD.log`.
+
+Ręczne uruchomienie tego samego przebiegu:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_daily.ps1
+```
+
+Zadanie działa w kontekście zalogowanego użytkownika. Sprawdzenie:
+
+```powershell
+Get-ScheduledTask -TaskName DotNetJobRadar
+Get-ScheduledTaskInfo -TaskName DotNetJobRadar
+```
+
+### Co jest automatyczne, a co nie
+
+- **Automatyczne:** skanowanie, filtry, deduplikacja, wygaszanie, raport, paczki, listy (LLM lub szablon), digest e-mail/Telegram.
+- **Wymaga Twojej decyzji:** zatwierdzenie i wysyłka e-maila (`require_approval: true`, `daily_limit: 5`) oraz kliknięcie „Wyślij” w formularzu. To celowe: chroni przed błędnymi aplikacjami, CAPTCHA i łamaniem regulaminów portali.
+- **Formularze:** asystent (`form <id>`) wypełnia dane i CV, ale nie klika „Wyślij”.
 
 ### GitHub Actions
 
@@ -258,7 +284,7 @@ jobradar/
   forms.py        # asystent formularzy Playwright (wypełnianie, bez wysyłki)
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 95 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
+tests/            # 103 testy offline (parsery, filtry, paczki, SMTP, formularze, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.

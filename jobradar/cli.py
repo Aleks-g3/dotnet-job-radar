@@ -15,7 +15,7 @@ from .emailer import EmailConfig, EmailError, build_message, send_message, valid
 from .filters import FilterRules
 from .labels import channel_label, status_label
 from .letters import LlmError, LlmLetter
-from .notify import send_digest
+from .notify import send_digest, send_email_digest
 from .report import print_summary, render_report
 from .scanner import Scanner
 from .utils import find_apply_url
@@ -85,9 +85,11 @@ def cmd_scan(args: argparse.Namespace) -> int:
             print(f"\nRaport: {result.report_path}")
 
         if not args.no_notify:
-            new_records = [record for record in result.accepted_records if record.offer.key in set(result.new_accepted_keys)]
             if send_digest(ctx.env, new_records):
                 print("Wysłano digest na Telegram.")
+            if ctx.section("notifications").get("email_digest", True):
+                if send_email_digest(ctx, new_records):
+                    print("Wysłano digest e-mail.")
 
         if not args.no_prepare and ctx.section("application").get("auto_prepare", True):
             service = ApplicationService(ctx, db)

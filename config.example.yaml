@@ -136,6 +136,11 @@ sources:
       - name: .NET — wszystkie miasta
         url: https://bulldogjob.pl/companies/jobs/s/skills,.NET
 
+# Powiadomienia o nowych ofertach (wysyłane tylko, gdy są nowe trafienia).
+notifications:
+  # E-mail na Twój adres z profile.yaml, przez SMTP z .env.
+  email_digest: true
+
 application:
   # Wysyłka e-mail tylko na adresy opublikowane w ogłoszeniu.
   allow_email: true

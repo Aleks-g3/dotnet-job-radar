@@ -1,11 +1,13 @@
-"""Opcjonalny digest na Telegramie (włączany zmiennymi TELEGRAM_*)."""
+"""Digesty: Telegram i e-mail (opcjonalne powiadomienia o nowych ofertach)."""
 from __future__ import annotations
 
 import html
 
 import requests
 
+from .config import AppContext
 from .db import OfferRecord
+from .emailer import EmailConfig, EmailError, build_message, send_message
 from .utils import truncate
 
 _API = "https://api.telegram.org/bot{token}/sendMessage"
@@ -49,5 +51,40 @@ def send_digest(env: dict[str, str], records: list[OfferRecord]) -> bool:
     except requests.RequestException:
         # Nie logujemy wyjątku: URL zawiera token bota.
         print("[telegram] nie udało się wysłać wiadomości (błąd sieci lub HTTP).")
+        return False
+    return True
+
+
+def build_email_digest(records: list[OfferRecord], *, limit: int = 10) -> tuple[str, str]:
+    subject = f"Radar .NET: {len(records)} nowych ofert"
+    lines = [f"Nowe trafione oferty: {len(records)}", ""]
+    for index, record in enumerate(records[:limit], 1):
+        offer = record.offer
+        salary = offer.salary.describe() if offer.salary else "brak widełek"
+        lines += [
+            f"{index}. [{record.score}/100] {offer.title} @ {offer.company}",
+            f"   {offer.location_label} | {salary} | {offer.source}",
+            f"   {offer.url}",
+            "",
+        ]
+    if len(records) > limit:
+        lines.append(f"… i {len(records) - limit} więcej w raporcie HTML.")
+    lines += ["", "Otwórz lokalnie: data/reports/latest.html"]
+    return subject, "\n".join(lines)
+
+
+def send_email_digest(ctx: AppContext, records: list[OfferRecord]) -> bool:
+    """Wysyła podsumowanie nowych ofert na Twój adres (SMTP z .env)."""
+    if not records:
+        return False
+    cfg = EmailConfig.from_env(ctx.env, ctx.profile)
+    if not cfg.enabled or not ctx.profile.get("email"):
+        return False
+    subject, body = build_email_digest(records)
+    try:
+        message = build_message(cfg, recipient=str(ctx.profile["email"]), subject=subject, body=body)
+        send_message(cfg, message)
+    except EmailError as exc:
+        print(f"[e-mail] nie udało się wysłać digestu: {exc}")
         return False
     return True
