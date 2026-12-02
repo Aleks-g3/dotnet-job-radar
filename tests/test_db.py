@@ -90,6 +90,21 @@ def test_find_offer_id_by_prefix(tmp_path: Path):
     db.close()
 
 
+def test_find_offer_id_prefers_exact_match(tmp_path: Path):
+    db = RadarDB(tmp_path / "radar.sqlite3")
+    for external_id in ("demo-net", "demo-net-22b066c8"):
+        db.upsert_offer(
+            make_offer(external_id=external_id),
+            score=70,
+            accepted=True,
+            reasons=[],
+            matched_skills=[],
+        )
+    assert db.find_offer_id("justjoin:demo-net") == "justjoin:demo-net"
+    assert db.find_offer_id("demo-net") is None
+    db.close()
+
+
 def test_offers_for_application_excludes_prepared(tmp_path: Path):
     db = RadarDB(tmp_path / "radar.sqlite3")
     offer = make_offer()

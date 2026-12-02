@@ -1,6 +1,7 @@
 """Źródło: JustJoin.it — dane ofert osadzone w payloadzie React Server Components."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..http import PoliteClient
@@ -73,6 +74,9 @@ def _salary(raw_offer: dict[str, Any]) -> Salary | None:
 
 def offer_from_raw(raw: dict[str, Any]) -> Offer:
     slug = str(raw.get("slug"))
+    # JustJoin dokleja 8-znakowy hash do sluga przy odświeżeniu oferty;
+    # stabilny klucz zapobiega duplikatom w bazie między skanami.
+    external_id = re.sub(r"-[0-9a-f]{8}$", "", slug)
     cities = [str(raw.get("city") or "")]
     for place in raw.get("multilocation") or []:
         if isinstance(place, dict) and place.get("city"):
@@ -81,7 +85,7 @@ def offer_from_raw(raw: dict[str, Any]) -> Offer:
     apply_url = raw.get("applyUrl") or None
     return Offer(
         source=SOURCE,
-        external_id=slug,
+        external_id=external_id,
         title=str(raw.get("title") or "").strip(),
         company=str(raw.get("companyName") or "").strip(),
         url=f"{BASE_URL}/job-offer/{slug}",

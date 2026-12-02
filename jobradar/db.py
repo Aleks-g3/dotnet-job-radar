@@ -175,8 +175,11 @@ class RadarDB:
 
     def find_offer_id(self, query: str) -> str | None:
         """Pozwala podać w CLI skrócony fragment ID zamiast pełnego klucza."""
+        exact = self.connection.execute("SELECT id FROM offers WHERE id = ?", (query,)).fetchone()
+        if exact:
+            return exact["id"]
         rows = self.connection.execute(
-            "SELECT id FROM offers WHERE id = ? OR id LIKE ? ORDER BY id", (query, f"%{query}%")
+            "SELECT id FROM offers WHERE id LIKE ? ORDER BY id", (f"%{query}%",)
         ).fetchall()
         if len(rows) == 1:
             return rows[0]["id"]

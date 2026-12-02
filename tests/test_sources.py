@@ -128,6 +128,13 @@ def test_justjoin_external_apply_url():
     assert offer.apply_url == "https://ats.example.com/apply/1"
 
 
+def test_justjoin_stable_id_strips_hash_suffix():
+    raw = {**JUSTJOIN_OFFER, "slug": "acme-senior-net-developer-gdansk-net-22b066c8"}
+    offer = justjoin.offer_from_raw(raw)
+    assert offer.external_id == "acme-senior-net-developer-gdansk-net"
+    assert offer.url.endswith("-22b066c8")
+
+
 def test_bulldogjob_card_parsing():
     html = f"<html><body>{bulldogjob_card_html(location='Warsaw, Remote')}</body></html>"
     offers = bulldogjob.offers_from_html(html)
