@@ -238,6 +238,18 @@ Get-ScheduledTask -TaskName DotNetJobRadar
 Get-ScheduledTaskInfo -TaskName DotNetJobRadar
 ```
 
+### macOS (launchd)
+
+```bash
+cd ~/dotnet-job-radar
+./scripts/install_launchd.sh 8      # codziennie o 08:00
+```
+
+Zadanie `com.aleksander.dotnetjobradar` działa jako LaunchAgent zalogowanego użytkownika;
+jeśli Mac był uśpiony, system uruchomi je po wybudzeniu. Logi: `data/logs/`.
+Ręczne uruchomienie: `./scripts/run_daily.sh` lub
+`launchctl kickstart -k gui/$(id -u)/com.aleksander.dotnetjobradar`.
+
 ### Co jest automatyczne, a co nie
 
 - **Automatyczne:** skanowanie, filtry, deduplikacja, wygaszanie, raport, paczki, listy (LLM lub szablon), digest e-mail/Telegram.
