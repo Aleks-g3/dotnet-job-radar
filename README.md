@@ -1,4 +1,4 @@
-﻿# .NET Job Radar
+# .NET Job Radar
 
 Lokalny radar ofert pracy dla stanowisk **.NET Developer** i **Full Stack Developer (.NET)**.
 Zbiera ogłoszenia z NoFluffJobs, JustJoin.it i Bulldogjob, filtruje je według Twoich zasad
@@ -258,7 +258,7 @@ jobradar/
   forms.py        # asystent formularzy Playwright (wypełnianie, bez wysyłki)
   db.py           # repozytorium SQLite
   report.py       # raport HTML
-tests/            # 100 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
+tests/            # 95 testów offline (parsery, filtry, paczki, SMTP, formularze, raport)
 ```
 
 Nowe źródło = klasa z `collect()` i `enrich()` + wpis w `jobradar/sources/__init__.py`.
